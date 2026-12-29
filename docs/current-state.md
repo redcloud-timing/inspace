@@ -1,0 +1,43 @@
+# 当前状态
+
+> 给接手的智能体／人：这是最新工作快照，保持一页，不写长历史。每次工作结束更新本文件；过程记录写到 `docs/agent-sessions.md`，更早的历史查 Git 和已有文档。
+
+最后核对：2026-12-29 17:02 +08:00
+
+## 现在
+
+- 产品：inspace（原 SpeakHub），Windows Electron 应用，版本 **0.3.1**。
+- 仓库：分支 `main`；最新代码／发布基线是 `1a39ffc`（Ship inspace 0.3.1 self-contained Windows trainer and fresh-install checks）。当前 HEAD 以 `git log -1` 为准；跨智能体交接文档在后续文档提交中。
+- 发布：origin 已有 `v0.3.1` tag，公开的 GitHub Release 页面可访问；父 GitHub 仓库为 `redcloud-timing/inspace`。本机安装包是 `release/inspace-0.3.1-Setup.exe`（380,635,224 字节）。注意 `release/` 被 Git 忽略。
+- 活动任务：**无**。下一会话先确认用户目标；不要擅自升版、打包、push 或创建 Release。
+
+## 最近完成
+
+- 2026-12-29：项目已改名为 inspace，完成 v0.3.0、v0.3.1 和自带 Windows 视频训练器的安装包；提交历史见 `git log`。
+- 2026-12-29：建立跨智能体接手规则和交接日志（本文件、`AGENTS.md`、`docs/agent-sessions.md`）。只改文档，未改业务代码。
+- 上一轮留下的验证证据（本轮未重跑）：`tmp/ins-tests.log` 为 64 个测试文件／430 项通过；`tmp/ins-python-tests.log` 为 42 项通过；`tmp/ins-package.log` 生成 0.3.1 安装包和 blockmap；`tmp/ins-c-native.log` 的全新安装夹具检查通过（0.3.1、trainer whisper/demucs 可用、导入 mp3、保存 video/text）。
+
+## 关键路径
+
+- 业务代码与入口：`src/`、`resources/`、`package.json`。
+- 架构、调用链、修复历史和验证入口：`docs/code-map.md`（具体任务先读相关章节）。
+- 视频训练／打包相关：`docs/video-trainer.md`、根目录 `agent.md`（打包、升版、发布前必读）。
+- 本地开发启动：父目录 `start-dev.cmd`，实际执行仓库内 `scripts/start-dev.mjs`。
+- 真实开发数据：`tmp/dev-profile`，包含登录信息、设置和学习档案；**不要删除、重置、提交或拿来做自动验收**。自动检查请用隔离的临时 profile。
+- 可复用的自动验收脚本和日志在 `tmp/`；`tmp/` 和 `release/` 都被忽略，不随 Git 交接。
+
+## 常用验证
+
+- 代码检查：`pnpm lint`
+- 测试：`pnpm test --maxWorkers=2`
+- 构建：`pnpm build`
+- 仅打包：`pnpm package:win`（先读 `agent.md`；只打包不等于授权 push/Release）
+- 依赖按锁文件：`pnpm install --frozen-lockfile`
+
+## 不要误读
+
+- 父目录 `HANDOFF.md` 是修复历史，顶部最新的“源码无 Git 元数据／未提交／未打包”等只描述 2026-12-29 11:15 之前；仓库此后已初始化 Git、提交并发布。不要再把它当当前状态，也不要让新同事通读 100KB 的旧交接。
+- 父目录 `本地开发说明.md` 是早期“仅 ChatGPT 网页”的说明；当前 0.3.1 已包含本地自包含视频训练器和安装包。
+- 带前导空格的 ` SpeakHub-master` 目录只有旧的布局预览文件，不是开发仓库。
+- `tmp/ins-native.log` 是一份较早的 Playwright 启动失败记录；后续 `tmp/ins-c-native.log` 的全新安装检查通过。不要把旧失败当成当前结论。
+- 真实 ChatGPT 账号的联网、登录和语音链路仍需要人工验收；自动夹具通过不等于真实账号链路已逐项确认。
