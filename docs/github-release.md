@@ -24,7 +24,7 @@ git tag v0.2.3
 git push origin v0.2.3
 ```
 
-4. 在仓库的 Actions 页面查看 **Build Windows installer**。工作流会依次执行依赖安装、类型检查、单元测试、`pnpm package:win` 打包和安装包校验；全部通过后自动创建（或更新）GitHub Release，并上传 `SpeakHub-<版本>-Setup.exe`。
+4. 在仓库的 Actions 页面查看 **Build Windows installer**。工作流会依次执行依赖安装、类型检查、单元测试、构建安装包和安装包校验（构建时禁用 electron-builder 自动发布，由工作流统一创建 Release）；全部通过后自动创建（或更新）GitHub Release，并上传 `SpeakHub-<版本>-Setup.exe`。
 5. 在仓库的 Releases 页面确认附件已出现、版本和标签一致，并把该 Release 保持为已发布（非草稿、非预发布）状态。
 
 工作流只在标签名与 `package.json` 版本严格一致（如 `v0.2.3`）时发布，不匹配会失败。已有 Release 重跑时会覆盖同名附件，但不会改写 Release 说明。
