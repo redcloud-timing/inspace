@@ -77,7 +77,7 @@ pnpm dev
 
 ## 存储与实现
 
-- `src/renderer/VideoTrainer.tsx`：React 四模式界面、播放、录音及生命周期。`trainer.css` 沿用 SpeakHub 风格。
+- `src/renderer/VideoTrainer.tsx`：React 四模式界面、播放、录音及生命周期。`trainer.css` 沿用 inspace 风格。
 - `src/shared/trainer.ts`：材料、进度、结果的验证契约和逐词对比。
 - `src/main/trainer-store.ts`：当前学习记录目录下的 `trainer/trainer-library.json`；原子写入和上一版本备份。
 - `src/main/trainer-service.ts`：仅主窗口主 frame 可调用的 IPC，导入、收藏、配置和受限媒体访问。媒体协议支持 Range，按登记的材料 ID 定位文件。

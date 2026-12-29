@@ -1,9 +1,17 @@
 {
   "name": "speaksub",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "private": true,
-  "description": "Personal Windows speaking subtitle prototype",
-  "author": "SpeakHub",
+  "description": "inspace — Windows English speaking practice with the ChatGPT web app",
+  "author": "inspace",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/redcloud-timing/inspace.git"
+  },
+  "homepage": "https://github.com/redcloud-timing/inspace#readme",
+  "bugs": {
+    "url": "https://github.com/redcloud-timing/inspace/issues"
+  },
   "main": "./out/main/index.js",
   "scripts": {
     "prepare:ecdict": "node scripts/prepare-ecdict.mjs",
@@ -18,7 +26,7 @@
   },
   "build": {
     "appId": "com.speaksub.app",
-    "productName": "SpeakHub",
+    "productName": "inspace",
     "icon": "resources/app-icon-rounded.ico",
     "directories": {
       "output": "release"
@@ -42,8 +50,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "SpeakHub",
-      "artifactName": "SpeakHub-${version}-Setup.${ext}"
+      "shortcutName": "inspace",
+      "artifactName": "inspace-${version}-Setup.${ext}"
     }
   },
   "dependencies": {

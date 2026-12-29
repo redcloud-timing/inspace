@@ -25,7 +25,7 @@ cleanupDone_${LABEL_SUFFIX}:
 !macroend
 
 !macro preInit
-  ; preInit runs before electron-builder selects the registry view.  SpeakHub
+  ; preInit runs before electron-builder selects the registry view.  inspace
   ; is packaged as x64, so select the same 64-bit view used by normal installs.
   SetRegView 64
 
@@ -48,7 +48,7 @@ preInitDone:
 !macroend
 
 ; Electron-builder stores the uninstall command as:
-; "C:\path\Uninstall SpeakHub.exe" /currentuser
+; "C:\path\Uninstall inspace.exe" /currentuser
 ; Return just the executable path so NSIS can test whether it still exists.
 Function ExtractUninstallerPath
   Exch $0

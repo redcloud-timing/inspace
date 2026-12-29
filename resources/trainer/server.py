@@ -1,4 +1,4 @@
-"""SpeakHub-owned loopback service. No project files are served."""
+"""inspace-owned loopback service. No project files are served."""
 import importlib.util
 import json
 import os

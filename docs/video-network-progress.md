@@ -30,7 +30,7 @@
 `VideoTrainer` → `TrainerNetworkSettings`／`TrainerTaskProgress` → preload 的设置和任务状态 IPC → `TrainerService.withTask` → `TrainerNetworkBridge` + `TrainerRuntime` → Python `task_scope`／`task_progress.py` → yt-dlp hooks、FFmpeg 机器进度文件和 `speech_segments` 窗口计数。
 
 - `trainer-network.ts` 提供任务专属随机 loopback HTTP 通道，每次带独立认证；端口、通道令牌不会交给 renderer。HTTPS CONNECT 保持 TLS 数据透传；HTTP 请求不把本地通道认证转发给源站。
-- 自动模式使用专用内存 Chromium session，任务开始刷新系统代理配置，按真实目标地址执行 PAC。HTTP、HTTPS 和 SOCKS 上游由主进程连接，因此 Python 与 FFmpeg 不再各自决定外部出口；系统/TUN 看到的外部连接来自 SpeakHub 主进程。固定代理优先级与 PAC 路线列表被保留，本地 loopback 始终本地连接。
+- 自动模式使用专用内存 Chromium session，任务开始刷新系统代理配置，按真实目标地址执行 PAC。HTTP、HTTPS 和 SOCKS 上游由主进程连接，因此 Python 与 FFmpeg 不再各自决定外部出口；系统/TUN 看到的外部连接来自 inspace 主进程。固定代理优先级与 PAC 路线列表被保留，本地 loopback 始终本地连接。
 - 主进程代理连接支持超时、取消、上游认证和背压；干净 EOF 会发完缓冲字节。指定代理连接失败不自行直连；自动模式只尝试 PAC 显式提供的后续路线。
 - 范围下载遇 HTTP 403、FFmpeg 连接失败 -138 或流 I/O 中断 -5 时，最多重新解析并改用一次原生完整下载后本地截取。保留 Cookie、请求头和相同网络策略，直播与其他错误不会无限回退。Python 独立调用仍兼容之前的静态系统代理和 SOCKS 原生回退；应用内 SOCKS 已由主进程通道转换，可继续快速范围下载。
 - Python 仅输出白名单 JSON 进度；yt-dlp 日志固定到 stderr，即使 QA 开启 DEBUG 也不会污染任务事件。主进程按任务 UUID 和序号丢弃旧事件，界面每 500ms 读取快照；数据中没有源 URL、Cookie、代理密码或通道令牌。

@@ -40,7 +40,7 @@ export function useAppUpdates() {
       setStatus(info.message || `发现新版本 ${info.latestVersion}`)
       if (manual || shouldShowUpdatePrompt(info.latestVersion, skippedVersion)) setShowPrompt(true)
     } catch (error) {
-      console.warn('Unable to check for SpeakHub updates:', error)
+      console.warn('Unable to check for inspace updates:', error)
       if (manual) setStatus(error instanceof Error ? error.message : '检查更新失败，请稍后再试。')
     } finally {
       setChecking(false)

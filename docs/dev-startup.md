@@ -29,6 +29,6 @@
 
 `--check` 只检查／准备运行时，不启动学习软件。`--profile` 只供隔离验收，平时直接双击不加参数。错误会保留在启动窗口，避免无提示退出。
 
-验证：修复后 `.cmd --check` 通过，`.cmd --profile ...` 实际完成开发构建并打开 SpeakHub 窗口，退出后启动器返回 0。日志 `tmp/qa-startup-launcher.log`。实际 Electron 原生批注验收 `tmp/qa-annotation.cjs` 通过所有入口、真实 IPC 校验、三种窗口大小和进程重启持久化，零 pageerror；日志 `tmp/qa-annotation-native-after-startup.log`。该 QA 脚本可通过 `QA_ELECTRON_EXECUTABLE` 指定上述缓存中的 electron.exe，使用一次性 profile、本地网页和音频夹具，不向真实账号发送测试内容。
+验证：修复后 `.cmd --check` 通过，`.cmd --profile ...` 实际完成开发构建并打开 inspace 窗口，退出后启动器返回 0。日志 `tmp/qa-startup-launcher.log`。实际 Electron 原生批注验收 `tmp/qa-annotation.cjs` 通过所有入口、真实 IPC 校验、三种窗口大小和进程重启持久化，零 pageerror；日志 `tmp/qa-annotation-native-after-startup.log`。该 QA 脚本可通过 `QA_ELECTRON_EXECUTABLE` 指定上述缓存中的 electron.exe，使用一次性 profile、本地网页和音频夹具，不向真实账号发送测试内容。
 
 本次仅修改开发启动入口及说明，保留已有业务代码修改。未打包、升版、更新安装版或把真实 `tmp/dev-profile` 用于验收。

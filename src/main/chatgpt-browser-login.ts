@@ -342,7 +342,7 @@ async function removeBrowserProfile(profileDirectory: string): Promise<void> {
       await delay(300)
     }
   }
-  throw lastError instanceof Error ? lastError : new Error('无法删除 SpeakHub 保存的浏览器登录资料。')
+  throw lastError instanceof Error ? lastError : new Error('无法删除 inspace 保存的浏览器登录资料。')
 }
 
 export async function clearSavedChatGptBrowserLogin(profileDirectory: string): Promise<void> {

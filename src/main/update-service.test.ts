@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildDownloadCandidates, compareVersions, parseGithubRelease, UpdateService } from './update-service'
 
-const releaseUrl = 'https://github.com/yin-yizhen/SpeakHub/releases/tag/v0.1.1'
-const downloadUrl = 'https://github.com/yin-yizhen/SpeakHub/releases/download/v0.1.1/SpeakHub-0.1.1-Setup.exe'
+const releaseUrl = 'https://github.com/redcloud-timing/inspace/releases/tag/v0.1.1'
+const downloadUrl = 'https://github.com/redcloud-timing/inspace/releases/download/v0.1.1/inspace-0.1.1-Setup.exe'
 const installer = Buffer.from([0x4d, 0x5a, 1, 2, 3, 4])
 const installerDigest = createHash('sha256').update(installer).digest('hex')
 const temporaryDirectories: string[] = []
@@ -21,15 +21,15 @@ function release(options: { version?: string; digest?: string; size?: number; as
   const version = options.version ?? '0.1.1'
   return {
     tag_name: `v${version}`,
-    name: `SpeakHub v${version}`,
+    name: `inspace v${version}`,
     body: '新增启动更新检测\n修复下载进度显示',
     published_at: '2026-07-28T00:00:00Z',
-    html_url: `https://github.com/yin-yizhen/SpeakHub/releases/tag/v${version}`,
+    html_url: `https://github.com/redcloud-timing/inspace/releases/tag/v${version}`,
     assets: options.assets ?? [{
-      name: `SpeakHub-${version}-Setup.exe`,
+      name: `inspace-${version}-Setup.exe`,
       size: options.size ?? installer.length,
       digest: options.digest === undefined ? `sha256:${installerDigest}` : options.digest,
-      browser_download_url: `https://github.com/yin-yizhen/SpeakHub/releases/download/v${version}/SpeakHub-${version}-Setup.exe`
+      browser_download_url: `https://github.com/redcloud-timing/inspace/releases/download/v${version}/inspace-${version}-Setup.exe`
     }]
   }
 }
@@ -51,12 +51,12 @@ describe('GitHub Release update parsing', () => {
       assets: [
         { name: 'notes.txt', size: 1, browser_download_url: `${downloadUrl}.txt` },
         { name: 'portable.exe', size: 1, browser_download_url: downloadUrl.replace('Setup', 'Portable') },
-        { name: 'SpeakHub-0.1.1-Setup.exe', size: installer.length, digest: `sha256:${installerDigest}`, browser_download_url: downloadUrl }
+        { name: 'inspace-0.1.1-Setup.exe', size: installer.length, digest: `sha256:${installerDigest}`, browser_download_url: downloadUrl }
       ]
     }), '0.1.0')
     expect(parsed.info.updateAvailable).toBe(true)
     expect(parsed.info.release?.notes).toContain('启动更新检测')
-    expect(parsed.info.asset).toEqual({ name: 'SpeakHub-0.1.1-Setup.exe', size: installer.length })
+    expect(parsed.info.asset).toEqual({ name: 'inspace-0.1.1-Setup.exe', size: installer.length })
   })
 
   it('does not offer mirrors when GitHub did not provide a SHA-256 digest', () => {
@@ -118,7 +118,7 @@ describe('UpdateService', () => {
     expect(progress).toContain('downloading')
     expect(progress).toContain('verifying')
     expect(progress.at(-1)).toBe('ready')
-    expect(opened[0]).toMatch(/SpeakHub-0\.1\.1-Setup\.exe$/)
+    expect(opened[0]).toMatch(/inspace-0\.1\.1-Setup\.exe$/)
     expect([...readFileSync(opened[0])]).toEqual([...installer])
   })
 
@@ -157,8 +157,8 @@ describe('UpdateService', () => {
     const result = await service.downloadAndInstall(() => undefined)
     expect(result.ok).toBe(false)
     expect(result.error).toMatch(/SHA-256/)
-    expect(existsSync(join(directory, 'SpeakHub-0.1.1-Setup.exe'))).toBe(false)
-    expect(existsSync(join(directory, 'SpeakHub-0.1.1-Setup.exe.download'))).toBe(false)
+    expect(existsSync(join(directory, 'inspace-0.1.1-Setup.exe'))).toBe(false)
+    expect(existsSync(join(directory, 'inspace-0.1.1-Setup.exe.download'))).toBe(false)
   })
 
   it('rejects a truncated or non-Windows installer', async () => {
@@ -192,7 +192,7 @@ describe('UpdateService', () => {
     })
     await service.check()
     await expect(service.downloadAndInstall(() => undefined)).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/连接超时/) })
-    expect(existsSync(join(directory, 'SpeakHub-0.1.1-Setup.exe.download'))).toBe(false)
+    expect(existsSync(join(directory, 'inspace-0.1.1-Setup.exe.download'))).toBe(false)
   })
 
   it('times out a response that stops delivering bytes', async () => {

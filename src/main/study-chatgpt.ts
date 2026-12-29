@@ -26,7 +26,7 @@ export async function requestWebSelection(page:ReviewPage,prompt:string,signal:A
 /** Separate contents, shared authenticated partition. Never navigates the practice chat. */
 export async function requestChatGPTSelection(prompt:string,signal:AbortSignal,partition:string):Promise<unknown> {
   if(signal.aborted)throw new Error('选卡已取消。')
-  const window=new BrowserWindow({width:1000,height:760,show:false,skipTaskbar:true,title:'SpeakHub 复习选卡',webPreferences:{partition,sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}})
+  const window=new BrowserWindow({width:1000,height:760,show:false,skipTaskbar:true,title:'inspace 复习选卡',webPreferences:{partition,sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}})
   const contents=window.webContents
   contents.setUserAgent(chromeCompatibleUserAgent(process.versions.chrome))
   contents.setAudioMuted(true)

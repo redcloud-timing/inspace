@@ -14,7 +14,7 @@ export function StudyPanel({onPractice,onChanged}:{onPractice:(request:CardPract
   }
   const begin=async()=>{
     const token=++sequence.current
-    if(!window.speaksub.study)throw new Error('请重新打开 SpeakHub。')
+    if(!window.speaksub.study)throw new Error('请重新打开 inspace。')
     if(current.current)await window.speaksub.study.end(current.current.runId)
     const value=await window.speaksub.study.start()
     if(!alive.current||token!==sequence.current){void window.speaksub.study.end(value.runId);return}

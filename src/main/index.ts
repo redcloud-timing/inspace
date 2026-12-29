@@ -202,7 +202,7 @@ function applyWindowMode(): void {
 
 function createChatHostView(): void {
   if (!mainWindow) return
-  chatBackgroundWindow = new BaseWindow({ width: 900, height: 860, show: false, skipTaskbar: true, title: 'SpeakHub background practice' })
+  chatBackgroundWindow = new BaseWindow({ width: 900, height: 860, show: false, skipTaskbar: true, title: 'inspace background practice' })
   chatHostView = new WebContentsView({ webPreferences: { partition: WEB_PRACTICE_PARTITION, preload: chatgptMicrophonePreloadPath(), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } })
   layoutChatHostView()
   const contents = chatHostView.webContents
@@ -261,7 +261,7 @@ function createChatHostView(): void {
 }
 
 function createMainWindow(): void {
-  mainWindow = new BrowserWindow({ ...studioBounds, show: false, frame: false, backgroundColor: '#f7fdfb', title: 'SpeakHub', icon: developmentAppIconPath(), webPreferences: { preload: preloadPath(), contextIsolation: true, sandbox: true, nodeIntegration: false } })
+  mainWindow = new BrowserWindow({ ...studioBounds, show: false, frame: false, backgroundColor: '#f7fdfb', title: 'inspace', icon: developmentAppIconPath(), webPreferences: { preload: preloadPath(), contextIsolation: true, sandbox: true, nodeIntegration: false } })
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   mainWindow.removeMenu(); mainWindow.loadURL(rendererUrl('index.html'))
   mainWindow.on('move', () => { studioBounds = mainWindow!.getBounds() })
@@ -494,7 +494,7 @@ async function importWebConnectionLogin(): Promise<ConnectionState> {
       if (!ready) await new Promise((resolve) => setTimeout(resolve, 500))
     }
     appSettings.setProviderReady('chatgpt-web', ready)
-    if (!ready) throw new Error('Google 登录已完成，但 SpeakHub 没有检测到有效的 ChatGPT 会话。请重试登录。')
+    if (!ready) throw new Error('Google 登录已完成，但 inspace 没有检测到有效的 ChatGPT 会话。请重试登录。')
     return setConnection(appSettings.connection('chatgpt-web', true))
   })()
   try {
@@ -573,7 +573,7 @@ function installIpc(): void {
     if(card.status==='learning')store.notebook.recordStudy(card.id,card.revision,{runId:randomUUID(),offerId:randomUUID(),action:'viewed',requestedProvider:'local',usedProvider:'local',activity:'understand',reason:'用户主动查看卡片。',evidenceIds:[],selectorVersion:'balanced-1'})
   }))
   handle('learning:transfer:export', event => transferAction(event, async () => {
-    const chosen = await dialog.showSaveDialog(mainWindow!, { title: '导出学习迁移包', defaultPath: `SpeakHub-learning-${new Date().toISOString().slice(0, 10)}.zip`, filters: [{ name: '学习迁移包', extensions: ['zip'] }] })
+    const chosen = await dialog.showSaveDialog(mainWindow!, { title: '导出学习迁移包', defaultPath: `inspace-learning-${new Date().toISOString().slice(0, 10)}.zip`, filters: [{ name: '学习迁移包', extensions: ['zip'] }] })
     if (chosen.canceled || !chosen.filePath) return
     return learningTransfer.export(transferContext(), chosen.filePath)
   }))
@@ -928,7 +928,7 @@ if (!hasSingleInstanceLock) {
     const message = error instanceof Error ? error.message : String(error)
     diagnostics?.write('startup-failed', { message })
     dialog.showErrorBox(
-      'SpeakHub 启动失败',
+      'inspace 启动失败',
       `程序启动时遇到错误：\n\n${message}\n\n请将此信息反馈给开发者。`,
     )
     app.quit()

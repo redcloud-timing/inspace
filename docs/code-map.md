@@ -1,4 +1,4 @@
-# SpeakHub Code Map
+# inspace Code Map
 
 Updated 2026-10-25 for continuous video voice navigation: initial numbered full material, short progress messages in the same voice/chat, provider microphone unmute/readiness checks, retaining source annotations, audio caches, compact card review and learning data. AI conversation uses ChatGPT web; optional DeepSeek HTTP remains selection-only. Older release notes and QA assertions describe historical behavior.
 
@@ -159,13 +159,13 @@ LearningCenter card details prioritize explanation/example, fold goals/personal 
 
 ## Verification and boundaries
 
-Run pnpm lint, pnpm test --maxWorkers=2 and pnpm build. For stricter source checks use pnpm exec tsc --noEmit --noUnusedLocals --noUnusedParameters. This checkout has no Git metadata; changes are local files, not commits.
+Run pnpm lint, pnpm test --maxWorkers=2 and pnpm build. For stricter source checks use pnpm exec tsc --noEmit --noUnusedLocals --noUnusedParameters. This checkout is a Git repository; verification results apply to the current working tree.
 
 tmp/qa-web.cjs runs the built Electron app with an isolated profile and Playwright. It checks rendered presets, five coaching settings, real IPC persistence, 1020px layout, local dictionary, learning page and native view bounds. Screenshots are saved in tmp. This harness requires the bundled Codex Playwright runtime and is a local verification tool, not a project dependency.
 
 Live acceptance remains: connect ChatGPT; start text/voice presets and custom material; verify assistant opening, microphone mute, subtitles and final utterance collection; save a word/sentence; end, confirm web review appears in learning; retry a failed review. Automated fixtures do not prove current website selectors work for an authenticated account.
 
-AnonymousAnalytics and UpdateService remain original app services. The simplified UI does not expose the updater. Read agent.md before packaging, version changes or release. The original installed app is separate from this source checkout.
+AnonymousAnalytics and UpdateService remain original app services. The simplified UI does not expose the updater. The update endpoint now points to `redcloud-timing/inspace`; after publication users download new versions from that repository's Releases page. Read agent.md before packaging, version changes or release. The original installed app is separate from this source checkout.
 
 ## Packaged App Startup
 
@@ -182,7 +182,7 @@ AnonymousAnalytics and UpdateService remain original app services. The simplifie
 
 - Entry: `build/installer.nsh`; packaging configuration: `package.json` -> `build.nsis.include`.
 - Flow: NSIS `preInit` -> selects the x64 package's registry view -> validates both per-user and per-machine uninstall commands -> keeps valid registrations -> otherwise keeps `InstallLocation` but removes the unusable uninstall record -> removes a duplicate per-user location after a successful all-users migration -> normal installation repairs into the previous directory.
-- Risk: electron-builder reports destination copy failures with the generic “SpeakHub cannot be closed” message. Always check the target folder ACL before investigating process locks. A missing uninstaller must not cause deletion of `InstallLocation`, because that value is also the installer’s path-memory source.
+- Risk: electron-builder reports destination copy failures with the generic “inspace cannot be closed” message. Always check the target folder ACL before investigating process locks. A missing uninstaller must not cause deletion of `InstallLocation`, because that value is also the installer’s path-memory source.
 - Permission: the assisted installer still offers per-user and per-machine modes, but fresh installs default to per-machine and can request elevation. A per-user install cannot write to administrator-owned folders such as a protected `D:\tools`; use the per-machine option for those paths.
 - Verify: create a stale HKCU or HKLM record with `InstallLocation` pointing to a directory whose uninstaller is missing, run `pnpm package:win`, and install the resulting package. Confirm the stale uninstall record is removed, the directory defaults to the saved location, installation completes with the required privilege, and a second install without `/D` still uses that location.
 

@@ -123,7 +123,7 @@ export function App() {
   const updateSubtitle = (value: Partial<SubtitlePreferences>) => run(async () => setSubtitle(await window.speaksub.updateSubtitle(value)))
 
   return <div className="sh-app">
-    <header className="sh-titlebar"><div className="sh-wordmark"><img src={icon} alt=""/>SpeakHub <span>口语练习室</span></div><div className="sh-window-controls"><button aria-label="最小化" onClick={() => void window.speaksub.minimizeWindow()}>—</button><button aria-label="最大化或还原" onClick={() => void window.speaksub.toggleMaximizeWindow()}>□</button><button aria-label="关闭窗口" onClick={() => void window.speaksub.closeWindow()}>×</button></div></header>
+    <header className="sh-titlebar"><div className="sh-wordmark"><img src={icon} alt=""/>inspace <span>口语练习室</span></div><div className="sh-window-controls"><button aria-label="最小化" onClick={() => void window.speaksub.minimizeWindow()}>—</button><button aria-label="最大化或还原" onClick={() => void window.speaksub.toggleMaximizeWindow()}>□</button><button aria-label="关闭窗口" onClick={() => void window.speaksub.closeWindow()}>×</button></div></header>
     {connection.pageVisible && <aside className="sh-connection-panel">
       <button className="sh-link" onClick={() => void run(async () => setConnection(await window.speaksub.hideConnectionPage()))}>← 返回练习室</button>
       <span className="sh-eyebrow">连接你的陪练</span><h1>登录 ChatGPT</h1><p>在右侧网页中完成登录，再点击下方按钮。登录状态会保存在这台电脑上。</p>

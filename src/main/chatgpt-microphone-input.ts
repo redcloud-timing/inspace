@@ -52,7 +52,7 @@ export function installChatGPTMicrophoneGate(options?: { initialTracks?: MediaSt
           }
           const matches = devices.filter(device => device.kind === 'audioinput' && !['default', 'communications'].includes(device.deviceId) && device.label === inputDevice!.label)
           const match = matches[inputDevice.labelIndex]
-          if (!match) throw new Error('选择的麦克风不可用，请在 SpeakHub 设置中重新选择语音输入设备。')
+          if (!match) throw new Error('选择的麦克风不可用，请在 inspace 设置中重新选择语音输入设备。')
           deviceId = match.deviceId
         } finally { bootstrap?.getTracks().forEach(track => track.stop()) }
       }

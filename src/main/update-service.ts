@@ -3,9 +3,9 @@ import { mkdir, open, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AvailableUpdateInfo, UpdateDownloadProgress, UpdateInstallResult } from '../shared/types'
 
-const RELEASE_API_URL = 'https://api.github.com/repos/yin-yizhen/SpeakHub/releases/latest'
-const RELEASE_PAGE_PREFIX = '/yin-yizhen/speakhub/releases'
-const DOWNLOAD_PATH_PREFIX = '/yin-yizhen/speakhub/releases/download/'
+const RELEASE_API_URL = 'https://api.github.com/repos/redcloud-timing/inspace/releases/latest'
+const RELEASE_PAGE_PREFIX = '/redcloud-timing/inspace/releases'
+const DOWNLOAD_PATH_PREFIX = '/redcloud-timing/inspace/releases/download/'
 const DOWNLOAD_MIRRORS = [
   { name: 'GH Proxy', prefix: 'https://gh-proxy.com/' },
   { name: 'GHFast', prefix: 'https://ghfast.top/' }
@@ -102,7 +102,7 @@ function sha256Digest(value: unknown): string {
 }
 
 function safeFileName(value: unknown): string {
-  const name = String(value ?? 'SpeakHub-Update-Setup.exe').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-')
+  const name = String(value ?? 'inspace-Update-Setup.exe').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-')
   return name.toLowerCase().endsWith('.exe') ? name : `${name}.exe`
 }
 
@@ -139,7 +139,7 @@ export function parseGithubRelease(value: unknown, currentVersionValue: string):
       updateAvailable: compareVersions(latestVersion, currentVersion) > 0,
       release: {
         tagName: String(release.tag_name ?? `v${latestVersion}`),
-        name: String(release.name ?? '').trim() || `SpeakHub v${latestVersion}`,
+        name: String(release.name ?? '').trim() || `inspace v${latestVersion}`,
         publishedAt: String(release.published_at ?? ''),
         notes: String(release.body ?? ''),
         htmlUrl
@@ -181,7 +181,7 @@ export class UpdateService {
     const response = await this.fetcher(RELEASE_API_URL, {
       headers: {
         Accept: 'application/vnd.github+json',
-        'User-Agent': 'SpeakHubUpdater'
+        'User-Agent': 'inspaceUpdater'
       }
     })
     if (response.status === 404) {
@@ -242,7 +242,7 @@ export class UpdateService {
   }
 
   async openRelease(): Promise<UpdateInstallResult> {
-    const url = this.latest?.info.release?.htmlUrl ?? 'https://github.com/yin-yizhen/SpeakHub/releases/latest'
+    const url = this.latest?.info.release?.htmlUrl ?? 'https://github.com/redcloud-timing/inspace/releases/latest'
     if (!validReleaseUrl(url)) return { ok: false, error: '更新页面地址无效。' }
     try {
       await this.options.openExternal(url)
@@ -264,7 +264,7 @@ export class UpdateService {
     try {
       try {
         response = await this.fetcher(candidate.url, {
-          headers: { 'User-Agent': 'SpeakHubUpdater' },
+          headers: { 'User-Agent': 'inspaceUpdater' },
           signal: controller.signal
         })
       } catch (error) {

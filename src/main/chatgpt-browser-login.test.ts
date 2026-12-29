@@ -112,9 +112,9 @@ describe('one-time ChatGPT browser login handoff', () => {
   })
 
   it('reuses the caller-owned dedicated browser profile', () => {
-    expect(browserLaunchArguments('C:\\SpeakHub\\chatgpt-login-browser', 32145)).toEqual([
+    expect(browserLaunchArguments('C:\\inspace\\chatgpt-login-browser', 32145)).toEqual([
       '--remote-debugging-port=32145',
-      '--user-data-dir=C:\\SpeakHub\\chatgpt-login-browser',
+      '--user-data-dir=C:\\inspace\\chatgpt-login-browser',
       '--no-first-run',
       '--no-default-browser-check',
       '--new-window',

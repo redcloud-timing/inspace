@@ -21,7 +21,7 @@ describe('installer launcher', () => {
     const installer = new FakeInstaller()
     const quit = vi.fn()
     let scheduled: (() => void) | undefined
-    const launch = launchInstallerAndQuit('C:\\updates\\SpeakHub-0.1.8-Setup.exe', {
+    const launch = launchInstallerAndQuit('C:\\updates\\inspace-0.1.8-Setup.exe', {
       quit,
       spawnInstaller: vi.fn(() => installer),
       schedule: (callback) => { scheduled = callback }
@@ -39,7 +39,7 @@ describe('installer launcher', () => {
   it('keeps the application open when launching the installer fails', async () => {
     const installer = new FakeInstaller()
     const quit = vi.fn()
-    const launch = launchInstallerAndQuit('C:\\updates\\SpeakHub-0.1.8-Setup.exe', {
+    const launch = launchInstallerAndQuit('C:\\updates\\inspace-0.1.8-Setup.exe', {
       quit,
       spawnInstaller: vi.fn(() => installer)
     })
@@ -53,7 +53,7 @@ describe('installer launcher', () => {
   it('returns a synchronous launch error without quitting', async () => {
     const quit = vi.fn()
 
-    await expect(launchInstallerAndQuit('C:\\updates\\SpeakHub-0.1.8-Setup.exe', {
+    await expect(launchInstallerAndQuit('C:\\updates\\inspace-0.1.8-Setup.exe', {
       quit,
       spawnInstaller: () => { throw new Error('Blocked by policy') }
     })).resolves.toBe('Blocked by policy')

@@ -1,16 +1,16 @@
-# SpeakHub Windows 打包与发布流程
+# inspace Windows 打包与发布流程
 
-当用户要求打包、生成安装包、升级版本或发布 SpeakHub 时，先读本文件和 `docs/code-map.md`。以当前仓库代码和本次用户要求为准；历史聊天用于解释流程，不是执行新发布的授权。
+当用户要求打包、生成安装包、升级版本或发布 inspace 时，先读本文件和 `docs/code-map.md`。以当前仓库代码和本次用户要求为准；历史聊天用于解释流程，不是执行新发布的授权。
 
 ## 项目入口与默认分工
 
 | 项目 | 当前配置 |
 | --- | --- |
-| 仓库 | `https://github.com/yin-yizhen/SpeakHub` |
-| 历史发布分支 | `master`；执行前仍检查实际分支和远端 |
+| 仓库 | `https://github.com/redcloud-timing/inspace` |
+| 发布分支 | `main`；执行前仍检查实际分支和远端 |
 | 版本来源 | `package.json` 的 `version`，格式 `X.Y.Z` |
 | 打包入口 | `pnpm package:win`，内部先执行 `pnpm build` |
-| 产物 | `release/SpeakHub-X.Y.Z-Setup.exe` |
+| 产物 | `release/inspace-X.Y.Z-Setup.exe` |
 | 平台 | Windows x64，Electron + NSIS |
 | 安装配置 | `package.json` 的 `build` 和 `build/installer.nsh` |
 | 更新实现 | `src/main/update-service.ts`、`src/main/installer-launcher.ts`、`src/renderer/use-app-updates.ts` |
@@ -31,7 +31,7 @@ git branch --show-current
 git remote -v
 git log -5 --oneline
 Get-Content package.json
-gh release list --repo yin-yizhen/SpeakHub --limit 5 --json tagName,isLatest,isDraft,isPrerelease,publishedAt
+gh release list --repo redcloud-timing/inspace --limit 5 --json tagName,isLatest,isDraft,isPrerelease,publishedAt
 ```
 
 1. 阅读 `docs/code-map.md`，说明本次主要模块、相关测试和真实验收链路。需要改代码时按索引定位，不凭 UI 截图猜修复点。
@@ -40,18 +40,18 @@ gh release list --repo yin-yizhen/SpeakHub --limit 5 --json tagName,isLatest,isD
 4. 修改 `package.json.version` 后检查实际 diff。不要使用会隐式创建提交/tag 的升版命令，除非本次确实需要。
 5. 依赖发生变化时确认 `pnpm-lock.yaml` 与依赖配置一致；不要仅为打包随意更新依赖。
 
-**必须保持一致：源码版本 `X.Y.Z`、安装后应用版本 `X.Y.Z`、Release tag `vX.Y.Z`、安装包 `SpeakHub-X.Y.Z-Setup.exe`。**
+**必须保持一致：源码版本 `X.Y.Z`、安装后应用版本 `X.Y.Z`、Release tag `vX.Y.Z`、安装包 `inspace-X.Y.Z-Setup.exe`。**
 
 ## 2. 整理 Git 状态（请求包含提交/推送时）
 
 ```powershell
 git fetch origin
-git log --oneline --left-right HEAD...origin/master
+git log --oneline --left-right HEAD...origin/main
 git diff --stat
 git diff --check
 ```
 
-- 核对当前发布目标是否确实是 `master`。如果当前分支不同，先核实应从哪个分支发布，不直接切换并丢弃工作。
+- 核对当前发布目标是否确实是 `main`。如果当前分支不同，先核实应从哪个分支发布，不直接切换并丢弃工作。
 - 远端可能有用户在网页修改的 README 等内容。检查差异后安全整合；不强推，不 `reset --hard`，不覆盖用户修改。
 - 有未提交修改时先确定发布范围，检查并提交，再进行需要干净工作区的整合。只重放尚未发布的本地提交；已经共享的历史应使用安全合并。
 - 不提交 `node_modules/`、`out/`、`release/`、`.playwright-cli/`、`artifacts/`、运行时账号数据或密钥。需要的安装资源由打包配置收集。
@@ -92,7 +92,7 @@ pnpm package:win
 ```powershell
 $packageManifest = Get-Content package.json -Raw | ConvertFrom-Json
 $packageVersion = $packageManifest.version
-$installerPath = Join-Path (Get-Location) ("release/SpeakHub-{0}-Setup.exe" -f $packageVersion)
+$installerPath = Join-Path (Get-Location) ("release/inspace-{0}-Setup.exe" -f $packageVersion)
 if (!(Test-Path -LiteralPath $installerPath)) { throw '没有找到当前版本安装包。' }
 $installerInfo = Get-Item -LiteralPath $installerPath
 if ($installerInfo.LastWriteTime -lt $packageStartedAt) { throw '安装包不是本次构建生成的。' }
@@ -113,10 +113,10 @@ git status --short
 ```powershell
 git fetch origin
 git status --short
-git log --oneline --left-right HEAD...origin/master
-git push origin master
+git log --oneline --left-right HEAD...origin/main
+git push origin main
 git rev-parse HEAD
-git ls-remote origin refs/heads/master
+git ls-remote origin refs/heads/main
 ```
 
 确认最终提交已推送，并与发布分支的远端 HEAD 一致。若推送前发现远端又有变化，安全整合后重新检查源码和最终安装包；不能用一个源码提交生成包，却声称包对应后来合并的另一个提交。
@@ -127,19 +127,19 @@ git ls-remote origin refs/heads/master
 
 1. 打开仓库 Releases，创建新的正式 Release。
 2. tag 为 `vX.Y.Z`，指向刚刚核实并推送的源码提交。
-3. 标题可用 `SpeakHub vX.Y.Z`；正文写本次实际新增功能、修复和体验优化，正文会显示在应用更新窗口。
-4. 上传本次生成的 `SpeakHub-X.Y.Z-Setup.exe`，确认资产大小正确。
+3. 标题可用 `inspace vX.Y.Z`；正文写本次实际新增功能、修复和体验优化。
+4. 上传本次生成的 `inspace-X.Y.Z-Setup.exe`，确认资产大小正确。
 5. 发布为非 Draft、非 Pre-release 的正式版本，并确认 `/releases/latest` 指向它。
 
 以后若用户明确要求代为上传，先完成所有本地验证与产物核对，再用 GitHub 工具执行这一步。多行 Release 文案保存为 UTF-8 文件并使用 `gh --notes-file`，不要靠 shell 字符串拼接。
 
 ## 7. 自动更新验收
 
-SpeakHub 当前读取：
+inspace 当前读取：
 
-`https://api.github.com/repos/yin-yizhen/SpeakHub/releases/latest`
+`https://api.github.com/repos/redcloud-timing/inspace/releases/latest`
 
-- 应用启动约 5 秒后检查，也支持在设置里手动检查。
+- 当前版本没有在界面暴露更新入口，也没有启动时自动检查；这一节描述的是已实现但尚未接入界面的检查/下载能力。发布后请引导用户从 Releases 手动下载。
 - 新 Release 的版本必须高于已安装版本。替换同版本安装包、只推送 GitHub 源码、只创建 tag，都不会让同版本用户收到更新提示。
 - Release 必须包含可下载的 Windows `.exe`，按规定保留 Setup 文件名。下载检查大小、Windows 文件头及可用的 GitHub SHA-256 digest；有 digest 才会启用第三方镜像回退。
 - 更新下载到用户数据目录；安装器由独立进程启动，确认启动后旧应用退出。NSIS 覆盖安装；验收时确认练习归档和设置仍在。
@@ -148,7 +148,7 @@ SpeakHub 当前读取：
 上传后可只读核对：
 
 ```powershell
-gh api repos/yin-yizhen/SpeakHub/releases/latest --jq '{tag_name, draft, prerelease, html_url, assets: [.assets[] | {name, size, digest, browser_download_url}]}'
+gh api repos/redcloud-timing/inspace/releases/latest --jq '{tag_name, draft, prerelease, html_url, assets: [.assets[] | {name, size, digest, browser_download_url}]}'
 ```
 
 使用真实旧版应用检查：能看到新版本和正文 -> 下载完成并校验 -> 安装器启动 -> 旧进程退出 -> 安装后显示新版本且原数据保留。用户还没上传或无法进行旧版实测时，明确标为待验收，不宣称所有客户端已经收到更新。

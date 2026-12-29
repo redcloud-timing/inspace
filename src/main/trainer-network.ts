@@ -170,7 +170,7 @@ export class TrainerNetworkBridge {
     throw lastError instanceof Error ? lastError : new Error('没有可用的下载网络路线。')
   }
   private async tunnel(req: IncomingMessage, client: Duplex, head: Buffer): Promise<void> {
-    if (!this.authorized(req)) { client.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="SpeakHub"\r\nConnection: close\r\n\r\n'); return }
+    if (!this.authorized(req)) { client.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="inspace"\r\nConnection: close\r\n\r\n'); return }
     try {
       const target = new URL(`https://${req.url}`)
       if (!target.hostname || target.username || target.password || target.pathname !== '/' || target.search || target.hash) throw new Error()
@@ -185,7 +185,7 @@ export class TrainerNetworkBridge {
     } catch { client.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n') }
   }
   private async forward(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (!this.authorized(req)) { res.writeHead(407, { 'proxy-authenticate': 'Basic realm="SpeakHub"' }); res.end(); return }
+    if (!this.authorized(req)) { res.writeHead(407, { 'proxy-authenticate': 'Basic realm="inspace"' }); res.end(); return }
     try {
       const target = new URL(req.url || '')
       if (target.protocol !== 'http:' || target.username || target.password) throw new Error()
