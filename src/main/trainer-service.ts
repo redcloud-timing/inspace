@@ -47,9 +47,9 @@ export class TrainerService {
   private bridge?: TrainerNetworkBridge
   private task?: { id: string; started: number; producerSequence: number }
   private latestProgress?: TrainerTaskProgress
-  constructor(readonly directory: string, private getStore: () => TrainerStore, private notebook: () => LearningNotebook, private owner: () => WebContents | undefined, private voiceBusy: () => boolean, resources = join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'resources', 'trainer')) {
+  constructor(readonly directory: string, private getStore: () => TrainerStore, private notebook: () => LearningNotebook, private owner: () => WebContents | undefined, private voiceBusy: () => boolean, resources = app.isPackaged ? join(process.resourcesPath, 'trainer') : join(app.getAppPath(), 'resources', 'trainer')) {
     mkdirSync(directory, { recursive: true }); this.configFile = join(directory, 'credentials.bin')
-    this.runtime = new TrainerRuntime(resources, directory, () => this.credentials())
+    this.runtime = new TrainerRuntime(resources, directory, () => this.credentials(), app.isPackaged)
     this.videoLogin = new VideoBrowserLogin(directory, {
       encrypt: value => { if (!safeStorage.isEncryptionAvailable()) throw new Error('系统加密存储不可用，视频登录信息没有保存。'); return safeStorage.encryptString(value) },
       decrypt: value => safeStorage.decryptString(value)

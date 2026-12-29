@@ -1,6 +1,6 @@
 {
-  "name": "speaksub",
-  "version": "0.3.0",
+  "name": "inspace",
+  "version": "0.3.1",
   "private": true,
   "description": "inspace — Windows English speaking practice with the ChatGPT web app",
   "author": "inspace",
@@ -19,13 +19,13 @@
     "dev:electron": "electron-vite dev",
     "start": "electron-vite preview",
     "build": "electron-vite build",
-    "package:win": "pnpm build && electron-builder --win --x64",
+    "package:win": "py -3.11 scripts/build-trainer.py && pnpm build && electron-builder --win --x64 --publish never",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "tsc --noEmit"
   },
   "build": {
-    "appId": "com.speaksub.app",
+    "appId": "com.redcloudtiming.inspace",
     "productName": "inspace",
     "icon": "resources/app-icon-rounded.ico",
     "directories": {
@@ -46,13 +46,42 @@
       "perMachine": false,
       "include": "build/installer.nsh",
       "allowElevation": true,
-      "selectPerMachineByDefault": true,
+      "selectPerMachineByDefault": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "inspace",
       "artifactName": "inspace-${version}-Setup.${ext}"
-    }
+    },
+    "compression": "normal",
+    "extraResources": [
+      {
+        "from": "resources/trainer",
+        "to": "trainer",
+        "filter": [
+          "server.py",
+          "engine.py",
+          "task_progress.py",
+          "speech_segments.py",
+          "LICENSE"
+        ]
+      },
+      {
+        "from": "tmp/win-trainer",
+        "to": "trainer/runtime",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/*.lib",
+          "!Lib/site-packages/torch/include/**"
+        ]
+      },
+      {
+        "from": "LICENSE",
+        "to": "inspace-LICENSE.txt"
+      }
+    ]
   },
   "dependencies": {
     "react": "^19.1.1",
@@ -77,5 +106,6 @@
     "typescript": "^5.9.2",
     "vite": "^7.1.7",
     "vitest": "^3.2.4"
-  }
+  },
+  "license": "MIT"
 }

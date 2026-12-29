@@ -15,7 +15,7 @@ export class TrainerRuntime {
   private base = ''
   private token = ''
   private generation = 0
-  constructor(private resources: string, private directory: string, private credentials: () => { key?: string; region?: string }) {}
+  constructor(private resources: string, private directory: string, private credentials: () => { key?: string; region?: string }, private packaged = false) {}
   async start(): Promise<void> {
     if (this.base) return
     if (this.startup) return this.startup
@@ -36,16 +36,17 @@ export class TrainerRuntime {
     }
   }
   private async launch(generation: number): Promise<void> {
-    const python = process.env.SPEAKHUB_TRAINER_PYTHON || join(this.resources, '.venv', 'Scripts', 'python.exe')
-    if (!existsSync(python)) throw new Error('训练运行环境尚未安装。请运行项目 scripts/setup-trainer.ps1 后重试。')
+    const runtime = join(this.resources, 'runtime')
+    const python = this.packaged ? join(runtime, 'python.exe') : process.env.SPEAKHUB_TRAINER_PYTHON || join(this.resources, '.venv', 'Scripts', 'python.exe')
+    if (!existsSync(python)) throw new Error(this.packaged ? '训练组件缺失，请重新安装 inspace。' : '训练运行环境尚未安装。请运行项目 scripts/setup-trainer.ps1 后重试。')
     const token = randomBytes(32).toString('hex'); this.token = token
     const credentials = this.credentials()
     const started = Date.now()
     let stderr = '', startupFinished = false
     const failure = (code: number | null, signal: string | null) => trainerStartupFailure(stderr, code, signal)
-    const child = spawn(python, ['-u', join(this.resources, 'server.py')], {
+    const child = spawn(python, ['-B', '-u', join(this.resources, 'server.py')], {
       cwd: this.resources, windowsHide: true,
-      env: { ...process.env, PYTHONUTF8: '1', SPEAKHUB_TRAINER_DATA: this.directory, SPEAKHUB_TRAINER_TOKEN: token,
+      env: { ...process.env, ...(this.packaged ? { PATH: runtime + ';' + process.env.PATH } : {}), PYTHONUTF8: '1', SPEAKHUB_TRAINER_DATA: this.directory, SPEAKHUB_TRAINER_TOKEN: token,
         AZURE_SPEECH_KEY: credentials.key ?? process.env.AZURE_SPEECH_KEY ?? '', AZURE_SPEECH_REGION: credentials.region ?? process.env.AZURE_SPEECH_REGION ?? 'southeastasia',
         HF_HOME: process.env.HF_HOME ?? (existsSync(join(homedir(), '.cache', 'huggingface', 'hub', 'models--Systran--faster-whisper-base.en')) ? join(homedir(), '.cache', 'huggingface') : join(this.directory, 'models')),
         TORCH_HOME: process.env.TORCH_HOME ?? (['955717e8-8726e21a.th', 'wav2vec2_fairseq_base_ls960_asr_ls960.pth'].some(file => existsSync(join(homedir(), '.cache', 'torch', 'hub', 'checkpoints', file))) ? join(homedir(), '.cache', 'torch') : join(this.directory, 'models', 'torch')) }
@@ -54,7 +55,7 @@ export class TrainerRuntime {
     try {
       const port = await new Promise<number>((resolve, reject) => {
         let buffer = '', settled = false
-        const timer = setTimeout(() => finish(new Error('训练服务启动超时，请重试。')), 30000)
+        const timer = setTimeout(() => finish(new Error('训练服务启动超时，请重试。')), this.packaged ? 90000 : 30000)
         const finish = (error?: Error, port?: number) => {
           if (settled) return; settled = true; clearTimeout(timer)
           if (error) reject(error); else resolve(port!)

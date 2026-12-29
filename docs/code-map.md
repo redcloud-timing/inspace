@@ -165,7 +165,11 @@ tmp/qa-web.cjs runs the built Electron app with an isolated profile and Playwrig
 
 Live acceptance remains: connect ChatGPT; start text/voice presets and custom material; verify assistant opening, microphone mute, subtitles and final utterance collection; save a word/sentence; end, confirm web review appears in learning; retry a failed review. Automated fixtures do not prove current website selectors work for an authenticated account.
 
-AnonymousAnalytics and UpdateService remain original app services. The simplified UI does not expose the updater. The update endpoint now points to `redcloud-timing/inspace`; after publication users download new versions from that repository's Releases page. Read agent.md before packaging, version changes or release. The original installed app is separate from this source checkout.
+AnonymousAnalytics no longer starts. UpdateService remains available. The simplified UI does not expose the updater. The update endpoint now points to `redcloud-timing/inspace`; after publication users download new versions from that repository's Releases page. Read agent.md before packaging, version changes or release. The original installed app is separate from this source checkout.
+
+## Windows distribution from v0.3.1
+
+pnpm package:win prepares a private x64 interpreter, CPU dependencies, Node and FFmpeg via scripts/build-trainer.py and scripts/windows-constraints.txt. It packages selected trainer sources and runtime outside ASAR in resources/trainer. TrainerService selects the installed path. TrainerRuntime starts runtime/python.exe with its own tools first on PATH. Development uses .venv. Models download on demand. Installer identity is com.redcloudtiming.inspace. Verify with trainer-runtime.test.ts and python scripts/check-trainer.py release/win-unpacked/resources/trainer. Tag CI tests a per-user install before release.
 
 ## Packaged App Startup
 
@@ -183,7 +187,7 @@ AnonymousAnalytics and UpdateService remain original app services. The simplifie
 - Entry: `build/installer.nsh`; packaging configuration: `package.json` -> `build.nsis.include`.
 - Flow: NSIS `preInit` -> selects the x64 package's registry view -> validates both per-user and per-machine uninstall commands -> keeps valid registrations -> otherwise keeps `InstallLocation` but removes the unusable uninstall record -> removes a duplicate per-user location after a successful all-users migration -> normal installation repairs into the previous directory.
 - Risk: electron-builder reports destination copy failures with the generic “inspace cannot be closed” message. Always check the target folder ACL before investigating process locks. A missing uninstaller must not cause deletion of `InstallLocation`, because that value is also the installer’s path-memory source.
-- Permission: the assisted installer still offers per-user and per-machine modes, but fresh installs default to per-machine and can request elevation. A per-user install cannot write to administrator-owned folders such as a protected `D:\tools`; use the per-machine option for those paths.
+- Permission: the assisted installer still offers per-user and per-machine modes, but fresh installs default to per-user and can request elevation. A per-user install cannot write to administrator-owned folders such as a protected `D:\tools`; use the per-machine option for those paths.
 - Verify: create a stale HKCU or HKLM record with `InstallLocation` pointing to a directory whose uninstaller is missing, run `pnpm package:win`, and install the resulting package. Confirm the stale uninstall record is removed, the directory defaults to the saved location, installation completes with the required privilege, and a second install without `/D` still uses that location.
 
 

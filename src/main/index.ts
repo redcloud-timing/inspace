@@ -40,7 +40,6 @@ import { practicePreferencesSchema } from '../shared/practice-options'
 import { buildPracticeStartPrompt } from '../shared/practice-start-prompt'
 import { requestWebReview, reviewPage } from './web-review'
 import { DiagnosticLog } from './diagnostic-log'
-import { AnonymousAnalytics } from './analytics'
 import { fitSubtitleBounds, resizeBounds, subtitleBounds, subtitleHeight, subtitleMinimumHeight, type ResizeDirection } from './window-layout'
 import { UpdateService } from './update-service'
 import { launchInstallerAndQuit } from './installer-launcher'
@@ -129,7 +128,6 @@ let microphoneShortcutError: string | undefined
 let chatgptMicrophoneGateReady = false
 let connectionPageFailed = false
 let browserLoginTask: Promise<ConnectionState> | undefined
-let analytics: AnonymousAnalytics | undefined
 
 function rendererUrl(page: string): string { return process.env.ELECTRON_RENDERER_URL ? `${process.env.ELECTRON_RENDERER_URL}/${page}` : pathToFileURL(join(__dirname, `../renderer/${page}`)).toString() }
 function preloadPath(): string { return join(__dirname, '../preload/preload.js') }
@@ -922,7 +920,7 @@ if (!hasSingleInstanceLock) {
     })
     const showPersistedOverlay = subtitle.visible
     try { registerMicrophoneShortcut(microphoneShortcut) } catch (error) { microphoneShortcutError = error instanceof Error ? error.message : 'The saved microphone shortcut is unavailable.' }
-    createMainWindow(); createChatHostView(); createOverlayWindow(); installIpc(); applyWindowMode(); mainWindow?.webContents.once('did-finish-load', () => { analytics = new AnonymousAnalytics({ userDataDirectory: userData, appVersion: app.getVersion(), platform: process.platform, arch: process.arch }); void analytics.start() }); if (microphoneShortcutError) announceAutomation({ phase: 'failed', message: microphoneShortcutError, recoverable: true }); if (showPersistedOverlay) showOverlay()
+    createMainWindow(); createChatHostView(); createOverlayWindow(); installIpc(); applyWindowMode(); if (microphoneShortcutError) announceAutomation({ phase: 'failed', message: microphoneShortcutError, recoverable: true }); if (showPersistedOverlay) showOverlay()
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) { createMainWindow(); createChatHostView(); createOverlayWindow(); applyWindowMode() } })
   }).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error)
@@ -939,6 +937,6 @@ app.on('will-quit', () => globalShortcut.unregister(microphoneShortcut))
 
 app.on('before-quit', event => {
   if (trainerService?.videoLogin.isActive) { event.preventDefault(); void trainerService.videoLogin.cancel().finally(() => app.quit()) }
-  studySelector?.cancelAll();trainerService?.audioCache.dispose();trainerService?.runtime.stop(); stopSessionCheckpoint(true); void analytics?.close()
+  studySelector?.cancelAll();trainerService?.audioCache.dispose();trainerService?.runtime.stop(); stopSessionCheckpoint(true)
 })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

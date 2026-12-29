@@ -14,7 +14,7 @@
 | 平台 | Windows x64，Electron + NSIS |
 | 安装配置 | `package.json` 的 `build` 和 `build/installer.nsh` |
 | 更新实现 | `src/main/update-service.ts`、`src/main/installer-launcher.ts`、`src/renderer/use-app-updates.ts` |
-| 更新验证 | `update-service.test.ts`、`installer-launcher.test.ts`、`App.voice.test.tsx` |
+| 更新验证 | `update-service.test.ts`、`installer-launcher.test.ts`、`trainer-runtime.test.ts` |
 
 用户此前通常要求“源码提交到 GitHub，安装包我自己上传”：完成源码验证、提交推送和本地安装包交付；用户负责 GitHub Release 上传。后续遵循本次请求：
 
@@ -75,8 +75,8 @@ pnpm build
 - `resources/app-icon-rounded.ico` 存在。
 - `resources/dictionaries/ecdict-en-zh` 的字典文件完整；缺失时先检查 `scripts/prepare-ecdict.mjs`，准备源 CSV 后按脚本要求生成，不用空字典代替。
 - 保留 `build/installer.nsh`：它处理损坏的旧卸载记录、64 位注册表视图及安装范围迁移，不是无用文件。
-- `sherpa-onnx-node` 和 Windows x64 原生依赖按 `asarUnpack` 配置打包。
-- VAD/Kokoro 模型下载到应用 `userData/speech-models`；不把个人模型、练习记录、API Key 或 ChatGPT 登录数据打进安装包。
+- 运行 scripts/build-trainer.py 准备独立的 Windows x64 训练服务，安装后用 scripts/check-trainer.py 验证。
+- 识别、对齐与人声分离模型按需下载。不把个人模型、练习记录、API Key 或 ChatGPT 登录数据打进安装包。
 
 ## 4. 生成一个全新的最终安装包
 

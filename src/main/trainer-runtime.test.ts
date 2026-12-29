@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -40,6 +40,19 @@ beforeEach(() => {
 afterEach(() => { runtime.stop(); vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('trainer startup failure and recovery', () => {
+  it('uses bundled binaries even with a developer interpreter override', async () => {
+    const bin = join(root, 'runtime')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'python.exe'), 'fixture')
+    runtime = new TrainerRuntime(root, root, () => ({}), true)
+    const ready = runtime.start()
+    children[0].stdout.write('{"port":12345}\n')
+    await ready
+    const [python, args, options] = mocks.spawn.mock.calls[0]
+    expect(python).toBe(join(bin, 'python.exe'))
+    expect(args).toContain(join(root, 'server.py'))
+    expect(options.env.PATH.split(';')[0]).toBe(bin)
+  })
   it('distinguishes missing dependencies, memory pressure and native DLL failures without leaking stderr', () => {
     const memory = trainerStartupFailure('OSError: [WinError 1455] secret-path secret-token https://private.invalid', 1, null)
     expect(memory.reason).toBe('memory'); expect(memory.message).toContain('内存')
