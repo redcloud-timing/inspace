@@ -1,0 +1,8 @@
+.subtitle-appearance-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; font:12px/1.5 'Segoe UI','Microsoft YaHei',sans-serif; }
+.subtitle-appearance-fields label { display:flex; flex-direction:column; gap:7px; min-width:0; margin:0; color:inherit; }
+.subtitle-appearance-fields input[type=range] { width:100%; accent-color:#39735b; }
+.subtitle-appearance-fields select { min-width:0; max-width:100%; border:1px solid #cad9d0; border-radius:7px; background:#fffefa; color:#243d37; padding:7px; font:inherit; }
+.subtitle-appearance-fields input[type=color] { width:44px; height:30px; border:0; padding:0; }
+.subtitle-wallpaper-actions { grid-column:1/-1; display:flex; gap:9px; flex-wrap:wrap; }
+.subtitle-appearance-fields button { border:1px solid #bcd5c6; border-radius:7px; background:#eef5ed; color:#315c46; padding:8px 11px; font:inherit; cursor:pointer; }
+.subtitle-appearance-fields p[role=alert] { grid-column:1/-1; color:#ad513f; }

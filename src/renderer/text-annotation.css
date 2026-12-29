@@ -1,0 +1,17 @@
+.annotated-text { overflow-wrap:anywhere; }
+.annotation-toggle { margin-left:8px; padding:2px 7px; font:inherit; font-size:12px; line-height:1.6; color:inherit; opacity:.75; border:1px solid currentColor; border-radius:6px; background:transparent; cursor:pointer; vertical-align:middle; }
+.annotation-editor { display:block; margin:10px 0; padding:12px; border:1px solid #b7caba; border-radius:10px; background:#fffef9; color:#263d38; font:14px/1.5 "Segoe UI",sans-serif; text-align:left; text-shadow:none; letter-spacing:normal; max-height:min(300px,60vh); overflow:auto; }
+.annotation-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.annotation-sentences { display:flex; flex-wrap:wrap; gap:6px; flex:1; max-height:80px; overflow:auto; }
+.annotation-editor button { padding:5px 9px; border:1px solid #c7d5c7; border-radius:6px; background:#f2f5ee; font:inherit; color:#263d38; cursor:pointer; }
+.annotation-editor .annotation-save { background:#315b47; color:#fff; margin-left:auto; }
+.annotation-editor button:disabled { opacity:.5; cursor:default; }
+.annotation-word { display:inline; border:0; border-radius:3px; padding:0; margin:0; font:inherit; line-height:inherit; color:inherit; background:transparent; cursor:pointer; }
+.annotation-word:hover { background:#a9cbaa55; }
+.annotation-word[aria-pressed=true] { background:#f3db91; color:#263d38; box-shadow:0 2px #8d7332; }
+.annotation-preview { display:block; font-weight:600; margin:8px 0; }
+.annotation-note { display:block !important; margin:8px 0 !important; font-size:13px; }
+.annotation-editor .annotation-note textarea { display:block; box-sizing:border-box; width:100%; min-height:55px; max-height:130px; margin:5px 0 0; padding:7px; border:1px solid #c7d5c7; border-radius:6px; background:#fff; color:#263d38; font:14px/1.5 "Segoe UI",sans-serif; resize:vertical; }
+.annotation-saved { font-size:12px; margin-left:6px; }
+.annotation-error { display:block; color:#a13e30; margin:6px 0; }
+.study-annotation { white-space:pre-wrap; border-left:2px solid #a9bf99; padding-left:9px; font-size:14px; line-height:1.6; margin:10px 0; }

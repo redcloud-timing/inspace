@@ -1,0 +1,31 @@
+node_modules/
+out/
+release/
+tmp/
+
+.env
+.env.*
+*.log
+
+dist/
+coverage/
+.vite/
+.electron-vite/
+.playwright-cli/
+artifacts/
+
+# Local trainer runtimes, models and private data
+resources/trainer/.venv/
+resources/trainer/runtime/
+resources/trainer/media/
+resources/trainer/models/
+resources/trainer/__pycache__/
+resources/trainer/azure_key.txt
+resources/trainer/cookies.txt
+
+# Temporary directories created by local pip/backend test runs
+pip-*/
+speakhub-backend-test-*/
+
+# Personal design notes (not published)
+forme.md
