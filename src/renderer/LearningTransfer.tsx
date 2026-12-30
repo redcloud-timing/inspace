@@ -28,7 +28,7 @@ export function LearningTransfer({ disabled, prepare, onBusy, onImported }: {
       if (result) { pending.current = result.token; setPreview(result); setUsePreferences(true) }
     })}>选择迁移包</button></div>
     <p className="sh-muted">ZIP 内含可直接阅读的 Markdown 和通用 JSON。文件未加密，请妥善保管。不包含登录状态、Cookie、密钥或模型缓存。</p>
-    <p className="sh-muted">“学习方法”的自添文章、置顶与心得保存在本机独立方法库，暂不包含在此迁移包中。</p>
+    <p className="sh-muted">书籍正文、阅读进度和朗读缓存不随迁移包导出。收藏卡片包含原句。“学习方法”的自添文章、置顶与心得保存在本机独立方法库，暂不包含在此迁移包中。</p>
     <p className="sh-muted">卡片复习问题和新的学习足迹会随包保留；选卡方式、自定义选卡要求及 DeepSeek 密钥保存在本机设置，不随包迁移。</p>
     {busy && <p role="status">正在处理，请稍候…</p>}
     {preview && <div className="sh-transfer-preview"><h3>导入前确认</h3><p>{preview.fileName} · {new Date(preview.createdAt).toLocaleString('zh-CN')}</p><p>{describe(preview.counts)}</p>
