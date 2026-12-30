@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 import numpy as np
-from speech_segments import segment_words, cue_windows, process_audio, repair_boundary
+from speech_segments import segment_words, cue_windows, process_audio, repair_boundary, extend_sentence_tails
 
 
 def timed(text, start=0, step=.4):
@@ -9,6 +9,34 @@ def timed(text, start=0, step=.4):
 
 
 class SegmentationTests(unittest.TestCase):
+    def test_tail_refinement_keeps_audible_release_without_crossing_next_sentence(self):
+        sentences = [{'text': 'First.', 'start': .1, 'end': 1.0, 'words': [{'w': 'First.', 't': .1, 'd': .9}]},
+                     {'text': 'Second.', 'start': 2.0, 'end': 2.8, 'words': [{'w': 'Second.', 't': 2.0, 'd': .8}]}]
+        samples = np.zeros(3 * 16000, dtype=np.float32); samples[0] = .1
+        regions = [{'start': 0, 'end': 22400}, {'start': 44800, 'end': 48000}]
+        with patch('faster_whisper.vad.get_speech_timestamps', return_value=regions):
+            adjusted = extend_sentence_tails(sentences, samples)
+        self.assertAlmostEqual(adjusted[0]['end'], 1.4)
+        self.assertAlmostEqual(adjusted[1]['end'], 3.0)
+        self.assertEqual(sentences[0]['end'], 1.0)
+        self.assertEqual(adjusted[0]['words'], sentences[0]['words'])
+
+    def test_tail_refinement_is_bounded_by_next_start_and_maximum_tail(self):
+        sentences = [{'text': 'One.', 'start': 0, 'end': 1.0}, {'text': 'Two.', 'start': 1.2, 'end': 1.8}]
+        samples = np.zeros(51200, dtype=np.float32); samples[0] = .1
+        regions = [{'start': 0, 'end': 51200}]
+        with patch('faster_whisper.vad.get_speech_timestamps', return_value=regions):
+            adjusted = extend_sentence_tails(sentences, samples)
+        self.assertEqual(adjusted[0]['end'], 1.2)
+        self.assertEqual(adjusted[1]['end'], 2.6)
+
+    def test_tail_refinement_does_not_touch_an_endpoint_already_in_silence(self):
+        sentences = [{'text': 'Done.', 'start': 0, 'end': 1.0}]
+        samples = np.zeros(64000, dtype=np.float32); samples[0] = .1
+        with patch('faster_whisper.vad.get_speech_timestamps', return_value=[{'start': 0, 'end': 12800}]):
+            adjusted = extend_sentence_tails(sentences, samples)
+        self.assertEqual(adjusted[0]['end'], 1.0)
+
     def test_keeps_every_word_once_and_splits_internal_sentence_punctuation(self):
         words=timed('How are you? I am fine. Would you like to come with us?')
         sentences=segment_words(words,10)

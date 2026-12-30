@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-30 19:15 +08:00 | DSH（DeepSeek Harness） | 修复音频分割尾词／句尾被截断
+
+- 目标／验收标准：修复一句话末尾单词只有一半声音的问题；新导入和重新对齐的数据句尾不再被提前截断，旧材料播放也能保留尾音；不操作真实账号与 `tmp/dev-profile`。
+- 完成：根因是句子 `end` 取最后一个词的 forced-align／Whisper 词尾，不含尾音释放，而 `trainerPlaybackRange` 又用 `min(0.18s, 与下一句间隔/2)` 限制句尾补白，紧邻句时补白为 0。修改 `resources/trainer/speech_segments.py`：新增 `extend_sentence_tails`，用 faster-whisper 自带的 Silero VAD 在解码样本上把句尾延到可闻语音结束处，最多延后 0.8 秒且不越过下一句起点，VAD 不可用或句尾已在静音中时保持原值；`process_audio` 在 `segment_words` 之后调用。修改 `src/shared/trainer.ts`：`trainerPlaybackRange` 起点规则不变，终点改为在存储 `end` 上固定加 0.3 秒，故意允许与下一句起点最多 0.3 秒重叠，不再折半或归零；旧材料无需重算即可受益。更新 `resources/trainer/test_segments.py`（3 个 VAD 句尾测试）和 `src/shared/trainer.test.ts`（固定尾音、连续阅读及零间隔用例），并同步 `docs/code-map.md`、`docs/video-trainer.md`、`docs/current-state.md`。
+- 验证（命令和日志）：`resources/trainer/.venv/Scripts/python.exe -m unittest test_segments` 20 项通过；`pnpm exec vitest run src/shared/trainer.test.ts src/renderer/VideoTrainer.test.tsx` 22 项通过；`pnpm test` 66 个文件／440 项通过、4 项 gated 跳过；`pnpm lint`、`pnpm build` 退出码 0（日志 `tmp/trainer-tail-{tests,lint,build}.log`）。用公开 QA profile 的 253 句重跑 `resources/trainer/.venv/Scripts/python.exe -X utf8 tmp/check-segmentation.py`：233 句 `end` 延长，中位 +0.24 秒、P75 +0.387 秒、P90 +0.565 秒、最大 +0.8 秒，无缩短；文本、起点、词时间、`timing` 与 `needsReview` 均无变化，句子不与下一句重叠，最长句 9.34 秒。修复前 166 句播放终点落在保存的 VAD 语音区内，修复后按 `end + 0.3s` 计算有 132 句到达该语音区终点；剩余 34 句绝大多数是句尾 0.3 秒播放余量已跨入下一句起点，另有连续语音／漏字幕的特例（如第 62、203 句）仍可能在延时上限后切在语音中。`git diff --check` 通过。
+- 提交：本条目所在的本地提交（未 push、未打包、未升版）。
+- 未完成／下一步：已保存的旧材料不会重新计算 `end`，只多 0.3 秒播放尾音；若用户仍觉得某条旧材料切尾，可重新导入或通过后台 realign 应用 VAD 句尾修正。连续语音或漏字幕的少数特例受 0.8 秒上限和下一句起点约束，继续加大上限会带入未转写音频，暂不扩大；可后续考虑人工微调句尾或改进字幕对齐。未在真实账号或真实学习档案上实听验收。
+- 注意／线索：`tmp/segmentation-result-before-tail.json`、`tmp/segmentation-result.json`、`tmp/qa-vad.json` 及推理缓存均在 Git 忽略的 `tmp/`；QA 脚本在 Windows 上需加 `-X utf8`，否则默认 GBK 读 JSON 报 `UnicodeDecodeError`。Codex 在本轮并行提交了 EPUB 文档 `486b860`，保留了本修复的未提交改动。VAD 过滤使用 threshold 0.4、`min_silence_duration_ms=120`、`speech_pad_ms=0`、`min_speech_duration_ms=0`；所有异常回退为原始测量边界。
+
 ## 2026-12-30 18:59 +08:00 | Codex | EPUB 精读与英语朗读方案复核
 
 - 目标／验收标准：先分析 EPUB 逐句学习、单句 AI 讨论及高质量英语语音，给出可实施的默认方案、费用与验证方法。

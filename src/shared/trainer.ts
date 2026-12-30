@@ -73,14 +73,18 @@ export interface TrainerApi {
   cancelVideoLogin: () => Promise<void>
   clearVideoLogin: (url: string) => Promise<import('./video-login').VideoLoginState | undefined>
 }
-/** Playback padding never borrows spoken words from the adjacent practice unit. */
+/**
+ * Keep a short tail after the measured sentence end even when the next sentence
+ * starts immediately. Word timestamps stop before the final word's audible
+ * release, so a small overlap is safer than clipping the last word.
+ */
 export function trainerPlaybackRange(sentences: TrainerMaterial['sentences'], index: number, flow = false) {
   const first = flow ? 0 : index, last = flow ? sentences.length - 1 : index
   const start = sentences[first].start ?? 0, end = sentences[last].end ?? Infinity
-  const previous = sentences[first - 1]?.end, next = sentences[last + 1]?.start
+  const previous = sentences[first - 1]?.end
   return {
     start: Math.max(0, start - (previous === undefined ? .12 : Math.max(0, Math.min(.12, (start - previous) / 2)))),
-    end: end + (next === undefined ? .18 : Math.max(0, Math.min(.18, (next - end) / 2)))
+    end: end + .3
   }
 }
 export function splitTrainerText(text: string): string[] {

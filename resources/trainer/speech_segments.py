@@ -7,6 +7,7 @@ from difflib import SequenceMatcher
 from task_progress import report
 
 SAMPLE_RATE = 16000
+MAX_SPEECH_TAIL = .8
 _model = None
 _labels = None
 
@@ -212,6 +213,49 @@ def segment_words(words, duration):
     return sentences
 
 
+def extend_sentence_tails(sentences, samples):
+    """Include a bounded audible word release after the last measured word.
+
+    Forced alignment and Whisper word ends stop at the last phoneme they matched,
+    which can leave the final consonant's release or vowel decay outside the
+    sentence. Use the bundled Silero VAD on the decoded samples to find where
+    that speech actually stops. Never cross the next sentence's start here; the
+    player adds its own small tail padding because continuous speech can make
+    the next sentence start immediately after the measured word end.
+    """
+    if not sentences or not len(samples):
+        return sentences
+    import numpy as np
+    if not np.any(samples):
+        return sentences
+    try:
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+        regions = [(part['start'] / SAMPLE_RATE, part['end'] / SAMPLE_RATE) for part in
+                   get_speech_timestamps(samples, VadOptions(threshold=.4, min_silence_duration_ms=120,
+                                                             speech_pad_ms=0, min_speech_duration_ms=0))]
+    except Exception:
+        # Tail refinement is best effort; the original measured boundaries stay usable.
+        return sentences
+    duration = len(samples) / SAMPLE_RATE
+    result, cursor = [], 0
+    for index, sentence in enumerate(sentences):
+        adjusted = dict(sentence)
+        end = sentence['end']
+        ceiling = min(duration, sentences[index + 1]['start']) if index + 1 < len(sentences) else duration
+        limit = min(ceiling, end + MAX_SPEECH_TAIL)
+        if limit > end:
+            while cursor < len(regions) and regions[cursor][1] <= end:
+                cursor += 1
+            if cursor < len(regions):
+                begin, finish = regions[cursor]
+                if begin <= end + .06 and finish > end:
+                    tail_end = min(finish, limit)
+                    if tail_end > end + .005:
+                        adjusted['end'] = float(round(tail_end, 6))
+        result.append(adjusted)
+    return result
+
+
 def repair_boundary(samples, previous, word, before, recognize):
     """Re-measure a conflicting pair together; do not guess a large overlap away."""
     left = max(before, min(previous['t'], word['t']) - .3)
@@ -326,7 +370,8 @@ def process_audio(path, cues, recognize):
     report('aligning', completedWindows=len(windows), totalWindows=len(windows), percent=100)
     if not words:
         raise RuntimeError('这段音频未识别到可靠的英语讲话，请调整截取范围。')
-    return {'sentences': segment_words(words, duration), 'source': 'whisper' if not cues else 'subtitles+alignment',
+    sentences = extend_sentence_tails(segment_words(words, duration), samples)
+    return {'sentences': sentences, 'source': 'whisper' if not cues else 'subtitles+alignment',
             'segmentationVersion': 1, 'processing': {'alignedWords': sum(w.get('timing') == 'aligned' for w in words),
                                                     'recognizedWindows': fallback,
                                                     'lowConfidenceWords': low_confidence,

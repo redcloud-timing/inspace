@@ -20,11 +20,12 @@ describe('trainer word alignment and source timing', () => {
     expect(trainerSentenceSchema.safeParse({ ...s, start: 2 }).success).toBe(false)
     expect(trainerSentenceSchema.safeParse({ ...s, start: 2, end: 3 }).success).toBe(true)
   })
-  it('keeps playback padding inside adjacent silent gaps and preserves the source times', () => {
+  it('keeps a trailing release buffer even before an adjacent sentence and preserves source times', () => {
     const sentences = [{ id: 'a', text: 'First.', start: 0, end: 1 }, { id: 'b', text: 'Second.', start: 1.1, end: 2 }, { id: 'c', text: 'Third.', start: 2.1, end: 3 }]
-    expect(trainerPlaybackRange(sentences, 1)).toEqual({ start: 1.05, end: 2.05 })
+    expect(trainerPlaybackRange(sentences, 1)).toEqual({ start: 1.05, end: 2.3 })
     expect(trainerPlaybackRange(sentences, 0).start).toBe(0)
-    expect(trainerPlaybackRange(sentences, 0, true)).toEqual({ start: 0, end: 3.18 })
+    expect(trainerPlaybackRange(sentences, 0, true)).toEqual({ start: 0, end: 3.3 })
+    expect(trainerPlaybackRange([{ id: 'x', text: 'First.', start: 0, end: 1 }, { id: 'y', text: 'Second.', start: 1, end: 2 }], 0)).toEqual({ start: 0, end: 1.3 })
     expect(sentences[1].start).toBe(1.1)
   })
   it('rejects aligned text/timing inconsistencies at the storage boundary', () => {

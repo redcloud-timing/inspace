@@ -2,7 +2,7 @@
 
 > 给接手的智能体／人：这是最新工作快照，保持一页，不写长历史。每次工作结束更新本文件；过程记录写到 `docs/agent-sessions.md`，更早的历史查 Git 和已有文档。
 
-最后核对：2026-12-30 18:59 +08:00
+最后核对：2026-12-30 19:15 +08:00
 
 ## 现在
 
@@ -13,7 +13,7 @@
 
 ## 最近完成
 
-- 2026-12-30：完成「音频分割尾词被截断」只读排查（未改业务代码）。根因：句子结束时间取最后一个词的 forced-align／Whisper 词尾，不含尾音／收音衰减；播放范围 `trainerPlaybackRange` 的句尾补白为 `min(0.18s, 与下一句间隔/2)`。公开 QA 253 句中 227 句被 0.18s 封顶、11 句句尾补白 ≤0.05s（6 句为 0）；16 条审计片段中 7 条末 100ms 能量高于整段 RMS 的 30%、10 条末 100ms 峰值 >0.05，证实切在仍发声时。待定修复：按真实静音／能量检测或提高句尾补白上限，并调整「间隔半分且下限 0」规则；详见 `docs/agent-sessions.md`。
+- 2026-12-30：修复「音频分割尾词被截断」。根因：句子 `end` 取最后一个词的 forced-align／Whisper 词尾，不含尾音／收音衰减；播放范围 `trainerPlaybackRange` 的句尾补白又被 `min(0.18s, 与下一句间隔/2)` 封顶，句间无空隙时直接归零。修复：`resources/trainer/speech_segments.py` 新增 `extend_sentence_tails`，用 faster-whisper 自带的 Silero VAD 把仍处于语音区的句尾延到可闻语音结束处（最多 +0.8s、不越过下一句起点，VAD 失败保持原边界），新导入与重新对齐生效；`src/shared/trainer.ts` 的播放终点改为在存储 `end` 上固定加 0.3s，不再按下一句空隙折半或归零，旧材料也生效。公开 QA 253 句中 233 句句尾被延长（中位 +0.24s，最大 +0.8s），文本、词时间和起点均未变；旧播放范围下有 166 句切在 VAD 语音区内，新范围下 132 句到达该语音区终点，少数连续语音／漏字幕场景仍受上限和下一句起点约束。验证：Python `test_segments` 20 项、目标前端测试 22 项、全量 `pnpm test` 66 文件／440 项通过（4 项 gated 跳过），`pnpm lint`、`pnpm build` 退出 0。未触碰 `tmp/dev-profile`，未打包、升版或 push；详见 `docs/agent-sessions.md`。
 - 2026-12-30：细化 `docs/ebook-learning-design.md`（未实现）。现有文本切句在英文金额和缩写上可丢字。建议书籍按档案分章保存、按原段偏移切句，先做 Edge 单句播放与文字讨论，收藏不自动联网。已列同步录音、Azure、ElevenLabs、离线方案及试听标准，未实听或选定付费服务。
 - 2026-12-30：仓库搬到 `E:\inspace` 后修复开发启动失败（`Cannot find module 'electron/package.json'`）。根因是 Windows 上 pnpm 的 `node_modules` junction 与 `.bin` shim 记录了绝对路径，搬家后全部指向旧目录；已按锁文件用本机 store 重装并补装 Electron 运行时（`dist\electron.exe`），未改依赖清单或锁文件。`scripts/start-dev.mjs` 现会在项目内 Electron 缺失／失效时自动执行 `pnpm install --frozen-lockfile`，在 `dist\electron.exe` 缺失时自动补跑 `install.js`；`.cmd` 与 `.mjs` 均不依赖当前目录，可从任意目录或快捷方式调用 `E:\inspace\start-dev.cmd`。验证：在模拟搬家的带空格路径副本中自愈成功；在仓库外目录 `--check` 返回 0；隔离 profile 真实启动（构建、Vite 服务、Electron 窗口响应）通过并清理；`pnpm lint`、`pnpm build` 通过。
 - 2026-12-30：新增可双击的开发版启动器。仓库根 `start-dev.cmd` 调用 `scripts/start-dev.mjs`（纯 ASCII + CRLF，检查 Node.js／pnpm，失败时暂停提示）；父目录 `start-dev.cmd` 已改为转调仓库根入口；仅脚本与文档修改。已用 `--check` 验证两处入口，并以隔离 profile 经启动器完成一次真实开发构建与 Electron 启动验证（进程与临时数据已清理，未触碰 `tmp/dev-profile`）。
