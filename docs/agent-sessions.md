@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-30 17:35 +08:00 | DSH（DeepSeek Harness） | 集成 Open Learner Dict 离线英汉双解词典
+
+- 目标／验收标准：在不破坏现有学习流程与数据的前提下，接入 Open Learner Dict 本地 SQLite 词库与 MDD 离线音频，提供字幕/对话/复习查词、短语与词形查询、收藏沿用、词库管理和许可证署名；完成构建与真实词库验证。
+- 完成：新增 `src/shared/dictionary.ts`、`src/main/open-learner-dictionary.ts`（惰性只读 SQLite 查询，复用上游 lookup/alias/inflection/FTS 索引与词形/短语候选）、`src/main/mdd-reader.ts`（MDD 解析与按需解压）、`src/main/dictionary-manager.ts`（文字/单词音频/例句音频独立导入、校验、原子替换、移除、状态与热切换）；`src/main/index.ts`、`preload.ts`、`shared/types.ts`、`learning-service.ts` 接入 IPC 与状态；新增 `DictionaryPopover.tsx`、`DictionarySettings.tsx`、`dictionary.css`，在 `PracticeApp.tsx`（英语对话）、`subtitle-overlay.tsx`、`VideoTrainer.tsx`、`ReviewCard.tsx` 接入浮层与选区查短语；修复浮层鼠标交互穿透、跨句/跨消息选区、设置文案与 Escape 关闭。未改动收藏/复习存储格式；词库数据与学习档案分离，`tmp/old-dict/` 下大文件未提交。
+- 验证（命令和日志）：`npx tsc --noEmit` 通过；`vitest run` 66 文件／440 通过／4 gated 跳过；设置真实文件环境变量后 `vitest run src/main/open-learner-dictionary.test.ts` 9/9 通过；`pnpm build` 退出 0。真实查词基准（Node）：software 0.71 ms、running 4.20 ms、went 2.08 ms（→go，past）、children 1.18 ms（→child，plural）、better 3.17 ms、take off 0.52 ms、look forward to 0.33 ms、不存在词 1.78 ms（p95 均 <5.3 ms）。隔离 profile 启动构建后的 Electron 应用（自动环境需清除 `ELECTRON_RUN_AS_NODE` 并加 `--no-sandbox --disable-gpu`）后，设置页显示 v1.2.0／75.3 MB／137,820 词条；渲染进程经真实 IPC 查询上述验收词全部正确；单词音频缺失返回“离线发音资源未安装…”且查词正常。未操作 `tmp/dev-profile` 或真实账号。
+- 提交：本条目所在的本地提交（未 push、未升版、未打包）。
+- 未完成／下一步：未生成新安装包；未来打包前按 `agent.md` 执行，并把词库安装包/音频作为用户可选资源或发布附件，不入 Git。可选的例句/搭配 MDD 需另行导入（官方 mdx-audio.zip 仅含文字 MDX/CSS 与单词音频 MDD，无例句音频）；MDX 不直接导入，需使用官方 SQLite 发布包。
+- 注意／线索：本机自动启动 Electron 时环境变量 `ELECTRON_RUN_AS_NODE=1` 会让 electron.exe 以 Node 模式运行并立即退出；隔离冒烟用干净环境变量加 `--no-sandbox --disable-gpu` 成功。词典测试的 4 个 gated 用例默认跳过，不代表真实数据失败。`tmp/old-dict/` 为临时验证素材，`tmp/` 整体被忽略。
+
 ## 2026-12-30 16:35 +08:00 | DSH（DeepSeek Harness） | 替换 inspace 应用图标与标题栏字标
 
 - 目标／验收标准：把应用图标改为 `inspace` 小写字标的新设计，并同步更新标题栏显示，保证 lint、测试和构建通过。

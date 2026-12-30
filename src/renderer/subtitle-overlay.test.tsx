@@ -201,11 +201,19 @@ describe('SubtitleOverlay mouse passthrough', () => {
     const word = container.querySelector<HTMLButtonElement>('.subtitle-word')!
     await act(async () => { word.click(); await Promise.resolve(); await Promise.resolve() })
     expect(container.querySelector('.lookup-popover.pinned')).not.toBeNull()
+    const popover = container.querySelector<HTMLDivElement>('.lookup-popover.pinned')!
+    setOverlayInteractive.mockClear()
+    await act(async () => { popover.dispatchEvent(new MouseEvent('mousemove', { bubbles: true })); await Promise.resolve() })
+    expect(setOverlayInteractive).toHaveBeenLastCalledWith(true)
 
     const shell = container.querySelector<HTMLDivElement>('.subtitle-shell')!
     await act(async () => { shell.dispatchEvent(new MouseEvent('mousemove', { bubbles: true })); await Promise.resolve() })
     expect(container.querySelector('.lookup-popover.pinned')).not.toBeNull()
 
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await Promise.resolve() })
+    expect(container.querySelector('.lookup-popover')).toBeNull()
+    await act(async () => { word.click(); await Promise.resolve(); await Promise.resolve() })
+    expect(container.querySelector('.lookup-popover.pinned')).not.toBeNull()
     await act(async () => { window.dispatchEvent(new Event('blur')); await Promise.resolve() })
     expect(container.querySelector('.lookup-popover')).toBeNull()
   })

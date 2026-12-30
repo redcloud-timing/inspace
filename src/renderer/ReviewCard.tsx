@@ -5,6 +5,7 @@ import { cardAudioAccent, cardAudioVoice } from '../shared/card-audio'
 import './study.css'
 import { annotationWords } from '../shared/text-annotation'
 import './text-annotation.css'
+import { DictionaryPopover } from './DictionaryPopover'
 
 function Speaker() { return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg> }
 function Highlight({text,word,selected}:{text:string;word:string;selected?:number[]}) {
@@ -19,9 +20,10 @@ function Highlight({text,word,selected}:{text:string;word:string;selected?:numbe
 }
 export function ReviewCard({card,onAI,onNext,disabled=false,aiLabel='与 ChatGPT 深入学习当前卡片'}:{card:LearningCard;onAI:()=>void;onNext?:()=>void;disabled?:boolean;aiLabel?:string}) {
   const [audioMessage,setAudioMessage]=useState(''),[playing,setPlaying]=useState(false)
+  const [dictionaryOpen,setDictionaryOpen]=useState(false)
   const generation=useRef(0),audio=useRef<HTMLAudioElement|undefined>(undefined),url=useRef(''),cache=useRef(new Map<string,{audio_b64:string;mime:string}>())
   const stop=()=>{generation.current++;audio.current?.pause();audio.current=undefined;if(url.current){URL.revokeObjectURL(url.current);url.current=''};window.speechSynthesis?.cancel();setPlaying(false)}
-  useEffect(()=>{setAudioMessage('');return stop},[card.id,card.revision])
+  useEffect(()=>{setAudioMessage('');setDictionaryOpen(false);return stop},[card.id,card.revision])
   const speak=async(text:string)=>{
     stop();setAudioMessage('');setPlaying(true);const token=generation.current
     try {
@@ -54,7 +56,7 @@ export function ReviewCard({card,onAI,onNext,disabled=false,aiLabel='与 ChatGPT
   const prefix=details?.partOfSpeech
   const meaning=prefix?card.explanation.replace(new RegExp(`^${prefix.replace(/\./g,'\\.')}\\s*`,'i'),''):card.explanation
   return <article className={`study-card ${card.kind==='word'?'study-word-card':''}`} aria-label="复习卡片">
-    <header className="study-card-header"><div className="study-card-title"><h2>{card.title}</h2>{card.kind==='word'&&<button type="button" className="study-sound" aria-label="播放单词发音" aria-busy={playing} disabled={disabled} onClick={()=>void speak(card.title)}><Speaker/></button>}</div><button type="button" className="study-ai" aria-label={aiLabel} disabled={disabled} onClick={()=>{stop();onAI()}}><span aria-hidden="true">✧</span> AI</button></header>
+    <header className="study-card-header"><div className="study-card-title"><h2>{card.title}</h2>{card.kind==='word'&&<button type="button" className="study-sound" aria-label="播放单词发音" aria-busy={playing} disabled={disabled} onClick={()=>void speak(card.title)}><Speaker/></button>}<button type="button" className="study-dict-toggle" aria-expanded={dictionaryOpen} aria-label="用本地词典查看当前词条" onClick={()=>setDictionaryOpen(open=>!open)}>{dictionaryOpen?'收起词典':'本地词典'}</button></div><button type="button" className="study-ai" aria-label={aiLabel} disabled={disabled} onClick={()=>{stop();onAI()}}><span aria-hidden="true">✧</span> AI</button></header>
     <div className="study-card-content">
       {details?.phonetic&&<p className="study-phonetic">/{details.phonetic.replace(/^\/+|\/+$/g,'')}/</p>}
       {meaning&&<p className="study-meaning">{prefix&&<span>{prefix}</span>}{meaning}</p>}
@@ -62,6 +64,7 @@ export function ReviewCard({card,onAI,onNext,disabled=false,aiLabel='与 ChatGPT
       {sentence&&<section className="study-original" aria-label={details?.originalSentence?'收藏原句':'例句'}><div><p><Highlight text={sentence} word={card.title} selected={details?.originalSentence ? card.sourceSelection?.words : undefined}/></p><button type="button" className="study-sound" aria-label="朗读句子" disabled={disabled} onClick={()=>void speak(sentence)}><Speaker/></button></div>{details?.sentenceTranslation&&<p className="study-translation">{details.sentenceTranslation}</p>}</section>}
       {card.annotation&&<p className="study-annotation" aria-label="我的批注">{card.annotation}</p>}
       {audioMessage&&<p className="study-audio-message" role="status">{audioMessage}</p>}
+      {dictionaryOpen&&<DictionaryPopover key={`${card.id}-${card.revision}`} query={card.title} sentence={sentence} onClose={()=>setDictionaryOpen(false)} className="review-dictionary"/>}
     </div>
     {onNext&&<footer className="study-card-footer"><button type="button" className="study-next" disabled={disabled} onClick={()=>{stop();onNext()}}>下一张 <span aria-hidden="true">→</span></button></footer>}
   </article>

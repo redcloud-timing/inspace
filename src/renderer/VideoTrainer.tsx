@@ -1,10 +1,11 @@
 import { AnnotatedText } from './AnnotatedText'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { compareTrainerWords, trainerPlaybackRange, type TrainerMaterial, type TrainerMode, type TrainerHealth, type TrainerAssessment } from '../shared/trainer'
 import './trainer.css'
 import { TrainerNetworkSettings } from './TrainerNetworkSettings'
 import { TrainerTaskProgress } from './TrainerTaskProgress'
 import { TrainerCompanionPanel } from './TrainerCompanionPanel'
+import { DictionaryPopover, readSelectedSelection } from './DictionaryPopover'
 import { linkedTime, videoAddress, videoLinkInput, youtubeVideoId } from '../shared/video-login'
 import { VideoLoginPanel } from './VideoLoginPanel'
 import type { CompanionState } from '../shared/trainer-companion'
@@ -41,7 +42,7 @@ export function VideoTrainer({ initial, onLearning, reviewPending = false }: { i
   const [typed, setTyped] = useState(''), [comparison, setComparison] = useState<ReturnType<typeof compareTrainerWords>>()
   const [assessment, setAssessment] = useState<TrainerAssessment>(), [engine, setEngine] = useState<'whisper' | 'azure'>('whisper')
   const [playing, setPlaying] = useState(false), [recording, setRecording] = useState(false), [recordUrl, setRecordUrl] = useState('')
-  const [activeWord, setActiveWord] = useState<{ sentence: number; word: number }>(), [lookup, setLookup] = useState<{ word: string; ipa: string; meaning: string; sentenceId: string }>()
+  const [activeWord, setActiveWord] = useState<{ sentence: number; word: number }>(), [lookup, setLookup] = useState<{ word: string; context: string; sentenceId: string }>()
   const [key, setKey] = useState(''), [region, setRegion] = useState('southeastasia')
   const [companionBusy, setCompanionBusy] = useState(false), [companionActive, setCompanionActive] = useState(false)
   const [companionCollapsed, setCompanionCollapsed] = useState(false)
@@ -328,12 +329,24 @@ export function VideoTrainer({ initial, onLearning, reviewPending = false }: { i
     } catch (e) { abandonRecording(); if (mounted.current) setError(message(e)) }
     finally { job.current = false; if (mounted.current) setBusy('') }
   }
-  const lookupWord = async (raw: string, si: number) => {
+  const lookupWord = (raw: string, si: number) => {
     const sourceSentence = current.current?.sentences[si]; if (!sourceSentence) return
-    const word = raw.replace(/^[^A-Za-z]+|[^A-Za-z']+$/g, ''); if (!word) return
-    const token = ++lookupGeneration.current
-    const [ipa, local] = await Promise.allSettled([api.ipa(word), window.speaksub.lookup(word, sourceSentence.text)])
-    if (mounted.current && token === lookupGeneration.current) setLookup({ word, sentenceId: sourceSentence.id, ipa: ipa.status === 'fulfilled' ? ipa.value : '', meaning: local.status === 'fulfilled' ? local.value.definitions.join('；') : '本地词典暂无释义。' })
+    const word = raw.trim().replace(/^[^A-Za-z]+|[^A-Za-z']+$/g, ''); if (!word) return
+    setLookup({ word, context: sourceSentence.text, sentenceId: sourceSentence.id })
+  }
+  const lookupSentenceSelection = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const container = event.currentTarget
+    window.setTimeout(() => {
+      const selected = readSelectedSelection(container, mode === 'flow' ? '[data-trainer-sentence]' : '.vt-sentence')
+      if (!selected || selected.text.length > 120) return
+      const rawIndex = selected.unit.dataset.trainerSentence
+      const sentenceIndex = rawIndex === undefined ? material?.progress.index : Number(rawIndex)
+      if (sentenceIndex === undefined) return
+      const source = current.current?.sentences[sentenceIndex]
+      if (!source) return
+      setLookup({ word: selected.text, context: source.text, sentenceId: source.id })
+      window.getSelection()?.removeAllRanges()
+    }, 0)
   }
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -420,7 +433,7 @@ export function VideoTrainer({ initial, onLearning, reviewPending = false }: { i
       <div className="vt-study-exercise"><section className="vt-panel vt-workout"><div className="vt-toolbar"><button className="sh-primary" disabled={!!busy || recording || companionBusy} onClick={() => void play()}>{playing ? '暂停' : material.audio ? '播放原声' : '播放标准发音'}</button><label>语速<select aria-label="播放语速" value={material.progress.rate} disabled={recording} onChange={e => change({ rate: Number(e.target.value) })}>{[0.5, 0.65, 0.8, 1, 1.2, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}</select></label><button className="sh-secondary" aria-pressed={material.progress.loop} onClick={() => change({ loop: !material.progress.loop })}>循环{material.progress.loop ? '：开' : '：关'}</button></div>
         <div className="vt-progress"><i style={{ width: `${(material.progress.index + 1) / material.sentences.length * 100}%` }}/></div>
         <div className="vt-workout-body">
-        {mode === 'blind' && !comparison ? <div className="vt-blind"><span>先听听，声音里藏着哪些词？</span><p>原文暂时收起。可以重复播放、放慢速度，也可以打开循环。</p></div> : mode === 'flow' ? <div className="vt-flow">{material.sentences.map((s, i) => <p data-trainer-sentence={i} className={activeWord?.sentence === i ? 'current' : ''} key={s.id}><button className="vt-line-number" onClick={() => change({ index: i, mode: 'listen' })}>{i + 1}</button>{renderWords(s, i)}</p>)}</div> : <div className="vt-sentence">{sentence && renderWords(sentence, material.progress.index)}</div>}
+        {mode === 'blind' && !comparison ? <div className="vt-blind"><span>先听听，声音里藏着哪些词？</span><p>原文暂时收起。可以重复播放、放慢速度，也可以打开循环。</p></div> : mode === 'flow' ? <div className="vt-flow" onMouseUp={lookupSentenceSelection}>{material.sentences.map((s, i) => <p data-trainer-sentence={i} className={activeWord?.sentence === i ? 'current' : ''} key={s.id}><button className="vt-line-number" onClick={() => change({ index: i, mode: 'listen' })}>{i + 1}</button>{renderWords(s, i)}</p>)}</div> : <div className="vt-sentence" onMouseUp={lookupSentenceSelection}>{sentence && renderWords(sentence, material.progress.index)}</div>}
         {mode === 'blind' && <><textarea autoFocus aria-label="听写答案" value={typed} maxLength={10000} disabled={!!busy} onChange={e => { setTyped(e.target.value); setComparison(undefined) }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (comparison) next(1); else void check() } }} placeholder="打出听到的内容，不打空格也可以。Enter 对比，再 Enter 下一句。"/><button className="sh-primary" disabled={!!busy || !typed.trim()} onClick={() => void check()}>对比答案</button></>}
         {mode === 'shadow' && <div className="vt-record"><div className="vt-row"><label>评测方式<select value={engine} disabled={recording || !!busy} onChange={e => setEngine(e.target.value as 'azure' | 'whisper')}><option value="whisper">本地文字匹配</option><option value="azure">Azure 音素评测{!health?.azure ? '（需配置）' : ''}</option></select></label><button className="sh-primary" disabled={!!busy} onClick={() => void record()}>{recording ? '■ 停止录音并评测' : '● 开始录音跟读'}</button></div><small>{recording ? '正在录音，最长两分钟。' : engine === 'whisper' ? '基础模式识别你说的词，不代表发音准确度。首次使用会下载本地模型。' : '录音会发送至 Azure，获得音素、准确度、流利度、完整度和韵律反馈。'}</small>{recordUrl && <label>听听自己的录音<audio ref={recordedPlayback} onPlay={event => {
         const player = event.currentTarget
@@ -431,7 +444,7 @@ export function VideoTrainer({ initial, onLearning, reviewPending = false }: { i
         {comparison && <div className="vt-feedback"><strong>{comparison.score}% {mode === 'blind' ? '听写匹配' : '文字匹配（非发音评分）'}</strong><div>{comparison.words.map((w, i) => <span key={i} className={`vt-diff ${w.kind}`} title={{ correct: '正确', wrong: `听写：${w.actual}`, missing: '漏词', extra: '多写' }[w.kind]}>{w.kind === 'extra' ? `+${w.actual}` : w.kind === 'wrong' ? `${w.actual} → ${w.expected}` : w.expected}</span>)}</div><small>绿色：正确 · 红色：错词 · 虚线：漏词 · 灰色：多写</small></div>}
         {assessment && <div className="vt-feedback"><p>识别到：{assessment.recognized}</p><div className="vt-scores">{Object.entries(assessment.scores ?? {}).map(([key, value]) => <div key={key}><small>{{ pronunciation: '发音综合', accuracy: '准确度', fluency: '流利度', completeness: '完整度', prosody: '韵律' }[key] ?? key}</small><strong>{value ?? '—'}</strong></div>)}</div><div className="vt-phonemes">{assessment.words?.map((word, i) => <details key={i} className={(word.accuracy ?? 0) < 60 ? 'weak' : ''}><summary>{word.word} · {word.accuracy ?? '—'} {word.error !== 'None' ? word.error : ''}</summary>{word.phonemes.map((p, j) => <span key={j}>{p.p} {p.score}</span>)}</details>)}</div></div>}
         {(sentence?.needsReview || sentence?.timing === 'estimated') && <small>本段时间为估算，建议回听核对。</small>}
-      {lookup && <aside className="vt-panel vt-lookup"><button className="vt-close" onClick={() => setLookup(undefined)} aria-label="关闭查词">×</button><h3>{lookup.word} <small>{lookup.ipa ? `/${lookup.ipa}/` : ''}</small></h3><p>{lookup.meaning}</p><button className="sh-secondary" onClick={() => void play(lookup.word)}>听标准发音</button> <button className="sh-link" disabled={!!busy} onClick={() => void favorite(lookup.word, lookup.sentenceId)}>＋ 收藏单词</button></aside>}
+      {lookup && <DictionaryPopover key={`${lookup.sentenceId}-${lookup.word}`} query={lookup.word} sentence={lookup.context} favoriteTerm={lookup.word} onFavorite={term => favorite(term, lookup.sentenceId)} onClose={() => setLookup(undefined)} className="vt-panel vt-lookup"/>}
       <details className="vt-panel vt-exercise-settings"><summary>练习设置</summary><details className="vt-panel"><summary>标准发音设置</summary><div className="vt-row"><label>口音<select value={material.progress.accent} onChange={e => change({ accent: e.target.value as 'en-US' | 'en-GB', voice: e.target.value === 'en-US' ? 'en-US-AvaNeural' : 'en-GB-SoniaNeural' })}><option value="en-US">美音</option><option value="en-GB">英音</option></select></label><label>嗓音<select value={material.progress.voice} onChange={e => change({ voice: e.target.value })}>{(voices[material.progress.accent] ?? [{ id: material.progress.voice, label: material.progress.voice }]).map(v => <option key={v.id} value={v.id}>{v.label}</option>)}</select></label></div></details>{advancedSettings}</details>
       </div>
       {(mode !== 'blind' || comparison) && <div className="vt-exercise-tools"><button className="sh-link" disabled={!!busy || recording || companionBusy} onClick={() => void favorite()}>＋ 收藏当前句</button></div>}

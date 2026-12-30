@@ -325,53 +325,13 @@ body { margin: 0; background: transparent; }
 .lookup-popover {
   position: absolute;
   z-index: 10;
-  display: grid;
-  align-content: start;
-  width: min(360px, calc(100% - 36px));
-  padding: 11px 64px 12px 13px;
-  border: 1px solid rgba(220, 240, 227, .24);
-  border-radius: 8px;
-  background: rgba(8, 14, 11, .94);
-  color: #ecf6ef;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, .26);
-  overflow-y: auto;
-  scrollbar-width: none;
+  width: min(400px, calc(100% - 36px));
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
 
 .lookup-popover.above { transform: translate(-50%, -100%); }
 .lookup-popover.below { transform: translateX(-50%); }
-.lookup-popover::-webkit-scrollbar { display: none; }
-
-.lookup-heading {
-  display: flex;
-  align-items: baseline;
-  min-height: 20px;
-}
-
-.lookup-actions { position: absolute; top: 9px; right: 10px; display: grid; justify-items: end; gap: 4px; }
-.lookup-actions button { min-width: 42px; border: 0; border-radius: 999px; padding: 6px 8px; color: #33270c; background: #f0c85d; cursor: pointer; font: inherit; font-size: 10px; font-weight: 700; }
-.lookup-actions button:disabled { cursor: default; opacity: .65; }
-.lookup-actions small { max-width: 86px; color: #e5b47b; font-size: 10px; text-align: right; }
-
-.lookup-popover strong {
-  display: inline-block;
-  margin-right: 8px;
-  font-size: 15px;
-}
-
-.lookup-popover small {
-  color: #91d3a8;
-  font-size: 11px;
-}
-
-.lookup-popover p {
-  margin: 6px 0 0;
-  color: #bfd0c5;
-  font-size: 12px;
-  line-height: 1.45;
-}
 
 .subtitle-empty {
   margin: 20px 0 0;

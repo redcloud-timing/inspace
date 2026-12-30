@@ -8,6 +8,14 @@ function onIpc<T>(channel: string, listener: (payload: T) => void): () => void {
 }
 
 const api: SpeakSubApi = {
+  dictionary: {
+    lookup: (query, sentence) => ipcRenderer.invoke('dictionary:lookup', query, sentence),
+    audio: request => ipcRenderer.invoke('dictionary:audio', request),
+    status: () => ipcRenderer.invoke('dictionary:status'),
+    importAsset: kind => ipcRenderer.invoke('dictionary:import', kind),
+    removeAsset: kind => ipcRenderer.invoke('dictionary:remove', kind),
+    openDataDir: () => ipcRenderer.invoke('dictionary:open-data-dir')
+  },
   saveTextAnnotation: input => ipcRenderer.invoke('annotation:save', input),
   study: {
     settings: () => ipcRenderer.invoke('study:settings'),

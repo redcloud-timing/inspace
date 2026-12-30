@@ -305,6 +305,7 @@ export interface UpdateInstallResult {
 }
 
 export interface SpeakSubApi {
+  dictionary: import('./dictionary').DictionaryApi
   saveTextAnnotation: (input: import('./text-annotation').CaptureAnnotation) => Promise<import('./learning-notebook').LearningCard>
   study: import('./study-selector').StudyApi
   methodology: import('./methodology').MethodologyApi

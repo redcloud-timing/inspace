@@ -2,10 +2,11 @@ import { AnnotatedText } from './AnnotatedText'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent } from 'react'
 import { subtitleWordTokens } from '../shared/subtitle-words'
 import { mergeTranscriptEvent, subtitleEvents } from '../shared/transcript'
-import type { DictionaryResult, SubtitlePreferences, TranscriptEvent } from '../shared/types'
+import type { SubtitlePreferences, TranscriptEvent } from '../shared/types'
 import { defaultSubtitlePreferences } from '../shared/defaults'
 import { userFacingError } from '../shared/user-facing-error'
 import { SubtitleAppearance } from './SubtitleAppearance'
+import { DictionaryPopover, readSelectedSelection } from './DictionaryPopover'
 import type { ResizeDirection } from '../main/window-layout'
 import type { CompanionState } from '../shared/trainer-companion'
 import { CompanionVoiceIcon } from './CompanionVoiceIcon'
@@ -32,10 +33,7 @@ export function subtitleLineBackground(color: string, opacity: number): string {
   return light ? `rgba(10,28,22,${opacity})` : `rgba(247,253,251,${opacity})`
 }
 
-type LookupState =
-  | { status: 'loading'; query: string; sourceMessageId?: string; anchor: LookupAnchor; pinned: boolean; saving: boolean; saved: boolean; saveError?: string }
-  | { status: 'ready'; result: DictionaryResult; sourceMessageId?: string; anchor: LookupAnchor; pinned: boolean; saving: boolean; saved: boolean; saveError?: string }
-  | { status: 'error'; query: string; message: string; sourceMessageId?: string; anchor: LookupAnchor; pinned: boolean; saving: boolean; saved: boolean; saveError?: string }
+type LookupState = { query: string; context: string; sourceMessageId?: string; anchor: LookupAnchor; pinned: boolean; instance: number }
 
 interface LookupAnchor {
   left: number
@@ -73,7 +71,7 @@ export function SubtitleOverlay() {
   const [appearanceOpen, setAppearanceOpen] = useState(false), [wallpaperFailed, setWallpaperFailed] = useState(false)
   const [lookupState, setLookupState] = useState<LookupState>()
   const [sentenceSaveStates, setSentenceSaveStates] = useState<Record<string, SentenceSaveState>>({})
-  const lookupRequest = useRef(0)
+  const lookupSequence = useRef(0)
   const sendRequest = useRef(0)
   const overlayInteractive = useRef<boolean | undefined>(undefined)
   const transcriptRef = useRef<HTMLDivElement>(null)
@@ -180,6 +178,7 @@ export function SubtitleOverlay() {
   useEffect(() => {
     overlayInteractive.current = undefined
     syncOverlayInteractivity(null)
+    if (settings.locked) setLookupState(undefined)
   }, [settings.locked])
   const toolbarOpen = hoveredToolbar || appearanceOpen
   const shellClass = ['subtitle-shell', settings.wallpaper && !wallpaperFailed ? 'has-wallpaper' : '', settings.locked ? 'locked' : '', toolbarOpen ? 'toolbar-open' : '', 'layout-same-side', `background-${settings.background}`].filter(Boolean).join(' ')
@@ -233,10 +232,10 @@ export function SubtitleOverlay() {
     syncOverlayInteractivity(event.target)
   }
 
-  const lookupWord = async (word: string, context: string, target: HTMLElement, pinned = false, sourceMessageId?: string) => {
+  const lookupWord = (word: string, context: string, target: HTMLElement, pinned = false, sourceMessageId?: string) => {
     if (!pinned && lookupState?.pinned) return
-    const request = lookupRequest.current + 1
-    lookupRequest.current = request
+    const query = word.trim()
+    if (!query) return
     const shell = target.closest<HTMLElement>('.subtitle-shell')
     if (!shell) return
     const targetBounds = target.getBoundingClientRect()
@@ -244,7 +243,7 @@ export function SubtitleOverlay() {
     const horizontalPadding = 18
     const verticalPadding = 12
     const gap = 8
-    const popoverWidth = Math.min(360, shellBounds.width - horizontalPadding * 2)
+    const popoverWidth = Math.min(400, shellBounds.width - horizontalPadding * 2)
     const targetTop = targetBounds.top - shellBounds.top
     const targetBottom = targetBounds.bottom - shellBounds.top
     const availableAbove = targetTop - verticalPadding - gap
@@ -258,46 +257,37 @@ export function SubtitleOverlay() {
       placement,
       maxHeight: Math.max(0, availableHeight)
     }
-    setLookupState({ status: 'loading', query: word, sourceMessageId, anchor, pinned, saving: false, saved: false })
-    try {
-      const result = await window.speaksub.lookup(word, context)
-      if (lookupRequest.current === request) setLookupState({ status: 'ready', result, sourceMessageId, anchor, pinned, saving: false, saved: false })
-    } catch (error) {
-      const message = userFacingError(error, '查词失败，请稍后重试。')
-      if (lookupRequest.current === request) setLookupState({ status: 'error', query: word, message, sourceMessageId, anchor, pinned, saving: false, saved: false })
-    }
+    const instance = ++lookupSequence.current
+    setLookupState({ query, context, sourceMessageId, anchor, pinned, instance })
   }
   const dismissLookup = () => {
     setLookupState((current) => {
       if (current?.pinned) return current
-      lookupRequest.current += 1
       return undefined
     })
   }
   const closePinnedLookup = () => {
     setLookupState((current) => {
       if (!current?.pinned) return current
-      lookupRequest.current += 1
       return undefined
     })
+  }
+  const lookupSelection = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const container = event.currentTarget
+    window.setTimeout(() => {
+      const selected = readSelectedSelection(container, '.subtitle-line[data-message-id]')
+      if (!selected || selected.text.length > 120) return
+      const sourceMessageId = selected.unit.dataset.messageId
+      const source = displayed.find(item => item.sourceMessageId === sourceMessageId)
+      lookupWord(selected.text, source?.text ?? '', selected.unit, true, sourceMessageId)
+      window.getSelection()?.removeAllRanges()
+    }, 0)
   }
   useEffect(() => {
     const dismissOnBlur = () => closePinnedLookup()
     window.addEventListener('blur', dismissOnBlur)
     return () => window.removeEventListener('blur', dismissOnBlur)
   }, [])
-  const saveLookup = async () => {
-    const current = lookupState
-    if (!current || current.saving || current.saved) return
-    setLookupState({ ...current, saving: true, saveError: undefined })
-    try {
-      await window.speaksub.saveSessionFavorite(current.status === 'ready' ? current.result.query : current.query, current.sourceMessageId)
-      setLookupState((next) => next ? { ...next, saving: false, saved: true } : next)
-    } catch (error) {
-      const saveError = userFacingError(error, '单词收藏失败，请重试。')
-      setLookupState((next) => next ? { ...next, saving: false, saveError } : next)
-    }
-  }
   const saveSentence = async (event: TranscriptEvent) => {
     const current = sentenceSaveStates[event.sourceMessageId]
     if (current?.status === 'saving' || current?.status === 'saved') return
@@ -348,10 +338,10 @@ export function SubtitleOverlay() {
             <button className="subtitle-appearance-toggle" type="button" onClick={() => setAppearanceOpen(value => !value)}>外观</button><div className="subtitle-action-row">{practiceActive ? <button className="subtitle-end-practice" type="button" disabled={endingPractice} onClick={() => void endPractice()}>{endingPractice ? '结束中…' : '结束对话'}</button> : <span/>}<button className="subtitle-close" type="button" title="关闭字幕" onClick={() => void window.speaksub.toggleOverlay()}>关闭字幕</button></div>
           </div></>}
     </div>
-    <div className="subtitle-transcript" data-subtitle-interactive ref={transcriptRef} onScroll={trackScroll}>
+    <div className="subtitle-transcript" data-subtitle-interactive ref={transcriptRef} onScroll={trackScroll} onMouseUp={lookupSelection}>
       {displayed.length
-        ? displayed.map((event) => <p className={`subtitle-line ${event.speaker}${event.interrupted ? ' interrupted' : ''}`} key={event.id}><b>{event.speaker === 'assistant' ? `陪练${event.interrupted ? ' · 已打断' : ''}` : '我'}</b><span className="subtitle-text"><AnnotatedText text={event.text} source={{ type: 'session', sessionId: event.sessionId, messageId: event.sourceMessageId }} disabled={settings.locked || !practiceActive || event.status !== 'complete'} onStart={() => { closePinnedLookup(); followLatest.current = false; setFollowingLatest(false) }}>{subtitleWordTokens(subtitleDisplayText(event.text)).map((token, index) => token.clickable
-          ? <button className="subtitle-word" data-subtitle-interactive key={index} onMouseEnter={(mouse) => void lookupWord(token.text, event.text, mouse.currentTarget, false, event.sourceMessageId)} onMouseLeave={dismissLookup} onFocus={(focus) => void lookupWord(token.text, event.text, focus.currentTarget, false, event.sourceMessageId)} onBlur={dismissLookup} onClick={(click) => { click.stopPropagation(); void lookupWord(token.text, event.text, click.currentTarget, true, event.sourceMessageId) }}>{token.text}</button>
+        ? displayed.map((event) => <p className={`subtitle-line ${event.speaker}${event.interrupted ? ' interrupted' : ''}`} key={event.id} data-message-id={event.sourceMessageId}><b>{event.speaker === 'assistant' ? `陪练${event.interrupted ? ' · 已打断' : ''}` : '我'}</b><span className="subtitle-text"><AnnotatedText text={event.text} source={{ type: 'session', sessionId: event.sessionId, messageId: event.sourceMessageId }} disabled={settings.locked || !practiceActive || event.status !== 'complete'} onStart={() => { closePinnedLookup(); followLatest.current = false; setFollowingLatest(false) }}>{subtitleWordTokens(subtitleDisplayText(event.text)).map((token, index) => token.clickable
+          ? <button className="subtitle-word" data-subtitle-interactive key={index} onMouseEnter={(mouse) => lookupWord(token.text, event.text, mouse.currentTarget, false, event.sourceMessageId)} onMouseLeave={dismissLookup} onFocus={(focus) => lookupWord(token.text, event.text, focus.currentTarget, false, event.sourceMessageId)} onBlur={dismissLookup} onClick={(click) => { click.stopPropagation(); lookupWord(token.text, event.text, click.currentTarget, true, event.sourceMessageId) }}>{token.text}</button>
           : <span className="subtitle-fragment" key={index}>{token.text}</span>)}</AnnotatedText>{event.status === 'complete' && practiceActive && (() => {
             const saveState = sentenceSaveStates[event.sourceMessageId]
             const saved = saveState?.status === 'saved'
@@ -366,11 +356,15 @@ export function SubtitleOverlay() {
       <button type="submit" aria-label={sending ? '打断当前回复并发送' : '发送'} disabled={!message.trim()}>发送</button>
       {sendError && <p role="alert">{sendError}</p>}
     </form>}
-    {lookupState && <aside className={`lookup-popover ${lookupState.anchor.placement} ${lookupState.pinned ? 'pinned' : ''}`} data-subtitle-interactive style={{ left: lookupState.anchor.left, top: lookupState.anchor.top, maxHeight: lookupState.anchor.maxHeight }} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
-      {lookupState.status === 'loading' && <><div className="lookup-heading"><strong>{lookupState.query}</strong></div><p>正在查词…</p></>}
-      {lookupState.status === 'error' && <><div className="lookup-heading"><strong>{lookupState.query}</strong></div><p>{lookupState.message}</p></>}
-      {lookupState.status === 'ready' && <><div className="lookup-heading"><strong>{lookupState.result.query}</strong>{lookupState.result.phonetic && <small>/{lookupState.result.phonetic}/</small>}</div><p>{lookupState.result.definitions.join('; ') || lookupState.result.contextualMeaning || '暂无释义。'}</p>{lookupState.result.naturalAlternative && <p>更自然的说法：{lookupState.result.naturalAlternative}</p>}</>}
-      {lookupState.pinned && <div className="lookup-actions"><button type="button" title="收藏单词" aria-label="收藏单词" disabled={lookupState.saving || lookupState.saved} onClick={() => void saveLookup()}>{lookupState.saved ? '已收藏' : lookupState.saving ? '收藏中…' : '收藏'}</button>{lookupState.saveError && <small role="alert">{lookupState.saveError}</small>}</div>}
-    </aside>}
+    {lookupState && <DictionaryPopover
+      key={lookupState.instance}
+      query={lookupState.query}
+      sentence={lookupState.context}
+      favoriteTerm={lookupState.query}
+      onFavorite={async (term) => { await window.speaksub.saveSessionFavorite(term, lookupState.sourceMessageId) }}
+      onClose={lookupState.pinned ? closePinnedLookup : undefined}
+      className={`lookup-popover ${lookupState.anchor.placement} ${lookupState.pinned ? 'pinned' : ''}`}
+      style={{ left: lookupState.anchor.left, top: lookupState.anchor.top, maxHeight: lookupState.anchor.maxHeight }}
+    />}
   </div>
 }

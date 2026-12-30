@@ -14,6 +14,7 @@ import { saveSelectorSettingsSchema, selectorStats, studyActionSchema } from '..
 import { methodAnnotationSchema, methodUrlSchema, saveMethodSchema } from '../shared/methodology'
 import { app, BaseWindow, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, net, safeStorage, screen, session, shell, WebContentsView, type OpenDialogOptions } from 'electron'
 import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
@@ -24,6 +25,7 @@ import { clearSavedChatGptBrowserLogin, importChatGptLoginFromBrowser } from './
 import { ChatGPTMarkerStore } from './chatgpt-marker'
 import { clearConnectionCaches, chromeCompatibleUserAgent, connectionDiagnosticOrigin, connectionLoginCookieUrl, isAllowedConnectionUrl, isCurrentConnectionPage, loadConnectionUrl, reloadConnectionPage, shouldReportConnectionLoadFailure } from './connection-navigation'
 import { LearningService } from './learning-service'
+import { DictionaryManager } from './dictionary-manager'
 import { sourceSentence, wordCardPatch } from './word-card-content'
 import { InterruptibleTaskHandoff } from './interruptible-task-handoff'
 import { SessionCheckpoint } from './session-checkpoint'
@@ -63,6 +65,7 @@ let chatgptAutomation: ChatGPTAutomation | undefined
 let store: SpeakSubStore
 let appSettings: AppSettingsStore
 let learning: LearningService
+let dictionaryManager: DictionaryManager | undefined
 let methodology: MethodologyStore
 let selectorSettings: StudySelectorSettings
 let studySelector: StudySelector
@@ -766,6 +769,43 @@ function installIpc(): void {
   handle('subtitle:move', (_event, origin, deltaX: number, deltaY: number) => { const parsedOrigin = z.object({ x: z.number(), y: z.number(), width: z.number().min(320), height: z.number().min(100) }).parse(origin); const dx = z.number().min(-10_000).max(10_000).parse(deltaX); const dy = z.number().min(-10_000).max(10_000).parse(deltaY); if (!overlayWindow || subtitle.locked) return subtitle; const bounds = { ...parsedOrigin, x: parsedOrigin.x + dx, y: parsedOrigin.y + dy }; overlayWindow.setBounds(bounds); subtitle = { ...subtitle, bounds: overlayWindow.getBounds() }; broadcast('subtitle:settings', subtitle); scheduleOverlayBoundsPersistence(); return subtitle })
   handle('subtitle:resize', (_event, direction: ResizeDirection, origin, deltaX: number, deltaY: number) => { const parsedDirection = z.enum(['top', 'right', 'bottom', 'left', 'top-left', 'top-right', 'bottom-left', 'bottom-right']).parse(direction); const parsedOrigin = z.object({ x: z.number(), y: z.number(), width: z.number().min(320), height: z.number().min(100) }).parse(origin); const dx = z.number().min(-10_000).max(10_000).parse(deltaX); const dy = z.number().min(-10_000).max(10_000).parse(deltaY); if (!overlayWindow || subtitle.locked) return subtitle; const bounds = fitSubtitleBounds(resizeBounds(parsedOrigin, parsedDirection, dx, dy, 320, subtitleMinimumHeight(subtitle.fontSize)), screen.getDisplayMatching(parsedOrigin).workArea); overlayWindow.setBounds(bounds); subtitle = { ...subtitle, bounds: overlayWindow.getBounds() }; broadcast('subtitle:settings', subtitle); scheduleOverlayBoundsPersistence(); return subtitle })
   handle('learning:lookup', (_event, selection: string, sentence?: string) => learning.lookup(z.string().trim().min(1).max(500).parse(selection), sentence ? z.string().max(10_000).parse(sentence) : undefined))
+  const dictionaryWindow = (event: Electron.IpcMainInvokeEvent): boolean => (event.sender === mainWindow?.webContents || event.sender === overlayWindow?.webContents) && event.senderFrame === event.sender.mainFrame
+  handle('dictionary:lookup', (event, query: string, sentence?: string) => {
+    if (!dictionaryWindow(event)) throw new Error('该接口只允许应用窗口使用。')
+    return learning.lookupDictionary(z.string().trim().min(1).max(500).parse(query), sentence ? z.string().max(10_000).parse(sentence) : undefined)
+  })
+  handle('dictionary:audio', (event, request) => {
+    if (!dictionaryWindow(event) || !dictionaryManager) throw new Error('该接口只允许应用窗口使用。')
+    return dictionaryManager.audio({ audioKey: z.string().max(256).parse(request?.audioKey ?? '') })
+  })
+  handle('dictionary:status', event => methodAction(event, () => {
+    if (!dictionaryManager) throw new Error('词典服务尚未就绪。')
+    return dictionaryManager.status()
+  }))
+  handle('dictionary:import', (event, kind) => methodAction(event, async () => {
+    if (!dictionaryManager) throw new Error('词典服务尚未就绪。')
+    const assetKind = z.enum(['text', 'audio', 'examples']).parse(kind)
+    const chosen = await dialog.showOpenDialog(mainWindow!, {
+      title: assetKind === 'text' ? '导入文字词库（Open Learner Dict SQLite）' : assetKind === 'audio' ? '导入离线发音（单词与短语 MDD）' : '导入例句与搭配音频（MDD）',
+      properties: ['openFile'],
+      filters: assetKind === 'text'
+        ? [{ name: 'Open Learner Dict 文字词库', extensions: ['sqlite', 'sqlite3', 'db', 'zip'] }, { name: '所有文件', extensions: ['*'] }]
+        : [{ name: 'MDD 音频资源', extensions: ['mdd', 'zip'] }, { name: '所有文件', extensions: ['*'] }]
+    })
+    if (chosen.canceled || !chosen.filePaths[0]) return undefined
+    return dictionaryManager.importAsset(assetKind, chosen.filePaths[0])
+  }))
+  handle('dictionary:remove', (event, kind) => methodAction(event, () => {
+    if (!dictionaryManager) throw new Error('词典服务尚未就绪。')
+    return dictionaryManager.removeAsset(z.enum(['text', 'audio', 'examples']).parse(kind))
+  }))
+  handle('dictionary:open-data-dir', event => methodAction(event, async () => {
+    if (!dictionaryManager) throw new Error('词典服务尚未就绪。')
+    const dir = dictionaryManager.status().dataDir
+    mkdirSync(dir, { recursive: true })
+    const error = await shell.openPath(dir)
+    if (error) throw new Error(`无法打开词库目录：${error}`)
+  }))
   handle('annotation:save', (event, input) => {
     if ((event.sender !== mainWindow?.webContents && event.sender !== overlayWindow?.webContents) || event.senderFrame !== event.sender.mainFrame) throw new Error('请在应用正文中添加批注。')
     const card = saveTextAnnotation(input, store, trainerStore, activeSession?.id)
@@ -867,7 +907,9 @@ if (!hasSingleInstanceLock) {
       encrypt:value=>{if(!safeStorage.isEncryptionAvailable())throw new Error('系统加密不可用，密钥未保存。');return safeStorage.encryptString(value)},
       decrypt:value=>safeStorage.decryptString(value)
     })
-    archiveDirectory = appSettings.archiveDirectory(join(userData, 'learning-archive')); store = new SpeakSubStore(archiveDirectory); chatMarker = new ChatGPTMarkerStore(join(userData, 'last-speaksub-chat.json')); learning = new LearningService(join(app.getAppPath(), 'resources', 'dictionaries', 'ecdict-en-zh'), askWebReview, () => appSettings.practicePreferences().promptOverrides)
+    archiveDirectory = appSettings.archiveDirectory(join(userData, 'learning-archive')); store = new SpeakSubStore(archiveDirectory); chatMarker = new ChatGPTMarkerStore(join(userData, 'last-speaksub-chat.json'))
+    dictionaryManager = new DictionaryManager({ dataDir: join(userData, 'dictionary'), bundledDir: join(app.getAppPath(), 'resources', 'dictionaries', 'open-learner-dict') })
+    learning = new LearningService(join(app.getAppPath(), 'resources', 'dictionaries', 'ecdict-en-zh'), askWebReview, () => appSettings.practicePreferences().promptOverrides, dictionaryManager)
     trainerStore = new TrainerStore(join(archiveDirectory, 'trainer'))
     studySelector = new StudySelector(()=>store.notebook,selectorSettings,{
       deepseek:(prompt,model,key,signal)=>requestDeepSeekSelection(prompt,model,key,signal,(input,init)=>net.fetch(input instanceof URL?input.toString():input,init)),
@@ -937,6 +979,6 @@ app.on('will-quit', () => globalShortcut.unregister(microphoneShortcut))
 
 app.on('before-quit', event => {
   if (trainerService?.videoLogin.isActive) { event.preventDefault(); void trainerService.videoLogin.cancel().finally(() => app.quit()) }
-  studySelector?.cancelAll();trainerService?.audioCache.dispose();trainerService?.runtime.stop(); stopSessionCheckpoint(true)
+  studySelector?.cancelAll();trainerService?.audioCache.dispose();trainerService?.runtime.stop(); stopSessionCheckpoint(true); dictionaryManager?.close()
 })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

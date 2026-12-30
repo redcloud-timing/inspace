@@ -2,17 +2,19 @@
 
 > 给接手的智能体／人：这是最新工作快照，保持一页，不写长历史。每次工作结束更新本文件；过程记录写到 `docs/agent-sessions.md`，更早的历史查 Git 和已有文档。
 
-最后核对：2026-12-30 16:35 +08:00
+最后核对：2026-12-30 17:35 +08:00
 
 ## 现在
 
 - 产品：inspace（原 SpeakHub），Windows Electron 应用，版本 **0.3.1**。
 - 仓库：分支 `main`；最新发布基线是 `1a39ffc`（Ship inspace 0.3.1 self-contained Windows trainer and fresh-install checks），其后有 2026-12-30 的图标改造和文档提交。当前 HEAD 以 `git log -1` 为准。
 - 发布：origin 已有 `v0.3.1` tag，公开的 GitHub Release 页面可访问；父 GitHub 仓库为 `redcloud-timing/inspace`。本机安装包是 `release/inspace-0.3.1-Setup.exe`（380,635,224 字节，2026-12-29 构建，仍是旧图标）。注意 `release/` 被 Git 忽略。
-- 活动任务：**无**。下一会话先确认用户目标；不要擅自升版、打包、push 或创建 Release。
+- 活动任务：**无**。Open Learner Dict 本地词典集成已完成并本地提交；下一会话先确认用户目标，不要擅自升版、打包、push 或创建 Release。
 
 ## 最近完成
 
+- 2026-12-30：集成 Open Learner Dict 离线英汉双解词典（上游 v1.2.0，CC BY-SA 4.0）。主进程新增惰性只读 SQLite 查询层、MDD 音频读取器和独立资源管理器；文字 SQLite、单词音频 MDD、例句 MDD 分别在 `userData/dictionary/assets/` 下管理，可独立导入/移除、热切换且不触碰学习档案。字幕、视频训练、AI 对话与生词复习接入统一词典浮层，支持英/美音、双语切换、词内跳查与返回、选区查短语、收藏携带原语境；设置页新增本地词典管理。详见 `docs/code-map.md` 的本地词典章节。
+- 本轮词典验证：全量 `vitest run` 66 个文件／440 项通过、4 项 gated 跳过；连接真实 SQLite/MDD 的 `open-learner-dictionary.test.ts` 9/9 通过；`pnpm lint` 与 `pnpm build` 通过；真实查词平均 0.33–4.20 ms。用隔离 profile 启动构建后的应用，设置页显示文字词库 v1.2.0、75.3 MB、137,820 个词条，IPC 查询 8 个验收词全部符合预期，音频缺失时返回可读提示。词库/音频大文件仅在 `tmp/old-dict/`，未提交、未打包。
 - 2026-12-30：应用图标改为青绿渐变圆角方块 + 白色小写 `inspace` 字标，标题栏改用透明两色字标（`src/renderer/assets/app-icon-transparent.png`，高 24px）并移除重复文字；新增 `scripts/build-app-icons.py`，从同一来源重新生成 `resources/` 和 `src/renderer/assets/` 的图标。
 - 本轮验证：`node ./node_modules/typescript/bin/tsc --noEmit`（`tmp/ins-lint.log`）、`node ./node_modules/vitest/vitest.mjs run`（`tmp/ins-tests.log`，64 个测试文件／430 项通过）、`node ./node_modules/electron-vite/bin/electron-vite.js build`（`tmp/ins-build.log`）退出码均为 0；未运行 `pnpm package:win`，安装器、桌面快捷方式和已安装 exe 要重新打包后才会显示新图标。
 - 2026-12-29：项目已改名为 inspace，完成 v0.3.0、v0.3.1 和自带 Windows 视频训练器的安装包；提交历史见 `git log`。
@@ -24,6 +26,7 @@
 - 业务代码与入口：`src/`、`resources/`、`package.json`。
 - 架构、调用链、修复历史和验证入口：`docs/code-map.md`（具体任务先读相关章节）。
 - 视频训练／打包相关：`docs/video-trainer.md`、根目录 `agent.md`（打包、升版、发布前必读）。
+- 本地词典：`src/shared/dictionary.ts`、`src/main/open-learner-dictionary.ts`、`src/main/mdd-reader.ts`、`src/main/dictionary-manager.ts`、`src/renderer/DictionaryPopover.tsx`、`src/renderer/DictionarySettings.tsx`、`src/renderer/dictionary.css`；测试数据与下载件在 `tmp/old-dict/`（忽略）。
 - 本地开发启动：父目录 `start-dev.cmd`，实际执行仓库内 `scripts/start-dev.mjs`。
 - 真实开发数据：`tmp/dev-profile`，包含登录信息、设置和学习档案；**不要删除、重置、提交或拿来做自动验收**。自动检查请用隔离的临时 profile。
 - 可复用的自动验收脚本和日志在 `tmp/`；`tmp/` 和 `release/` 都被忽略，不随 Git 交接。
@@ -32,6 +35,7 @@
 
 - 代码检查：`pnpm lint`
 - 测试：`pnpm test --maxWorkers=2`
+- 真实词库测试（可选，不设环境变量时相关用例跳过）：`OPEN_LEARNER_DICT_SQLITE=<sqlite> OPEN_LEARNER_DICT_MDD=<mdd> pnpm exec vitest run src/main/open-learner-dictionary.test.ts`
 - 构建：`pnpm build`
 - 仅打包：`pnpm package:win`（先读 `agent.md`；只打包不等于授权 push/Release）
 - 依赖按锁文件：`pnpm install --frozen-lockfile`
