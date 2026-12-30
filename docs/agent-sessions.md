@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-30 18:50 +08:00 | DSH（DeepSeek Harness） | 设计 EPUB 书籍逐句学习与高质量英语语音
+
+- 目标／验收标准：阅读 AGENTS.md 与现有训练器代码后，给出「导入 EPUB → 自动分章、分段、断句 → 逐句学习 → 就当前句与 AI 讨论」的设计，并回答如何获得高质量英语语音；本轮只产出设计文档，不改业务代码。
+- 完成：新增 `docs/ebook-learning-design.md`，覆盖 EPUB 2/3 解析与安全边界、章／段／句数据模型、独立书籍存储与按章加载、精读页与进度、当前句 AI 有界上下文、TTS provider 抽象、Edge/Azure/ElevenLabs/OpenAI/本地 Kokoro 等方案对比、分阶段验收与待确认项。同步更新 `docs/current-state.md` 的活动任务、最近完成和关键路径。结论：MVP 复用现有 Edge TTS 与缓存；质量升级首选 Azure 官方 TTS（复用现有加密 Azure 凭据）；现有 500,000 字符／20,000 句上限与 AI 全文 72,000 字符上限决定书籍不能直接复用 trainer 材料或全文陪练。
+- 验证（命令和日志）：本轮仅文档修改；检查 `git diff --check` 与 `git status --short --branch`，未运行应用测试（无代码变更）。
+- 提交：本条目所在的本地文档提交（未 push、未打包、未升版）。
+- 未完成／下一步：EPUB 功能尚未实现。待用户确认是否开始阶段 1 MVP，以及语音优先级（Edge 免费／Azure 官方／付费 API／本地离线）。
+- 注意／线索：Edge TTS 7.3.1 当前可用但依赖在线上游，历史上 7.2.8 出现过 403；Azure 目前只接入了可选的发音评测，不是 TTS。DRM EPUB 不支持；不要向 AI 或 TTS 自动发送整本书。
+
 ## 2026-12-30 18:17 +08:00 | DSH（DeepSeek Harness） | 修复搬家后开发启动失败并让启动器自愈
 
 - 目标／验收标准：修复用户把工作目录换到 `E:\inspace` 后 `start-dev.cmd` 报 `启动失败：Cannot find module 'electron/package.json'`；让启动器在任意工作目录／目录搬家后仍能自动恢复并启动，且不改依赖清单、锁文件、不碰真实 `tmp/dev-profile`。
