@@ -2,15 +2,6 @@
 
 > 只追加，最新在最上面。每次结束由本轮智能体补一条；它不是聊天全文，也不记录账号、Cookie、密钥和个人学习内容。需要细节时查提交、验证日志和 `docs/code-map.md`。
 
-## 2026-12-30 17:46 +08:00 | DSH（DeepSeek Harness） | 修正开发版启动入口说明
-
-- 目标／验收标准：回答用户如何在电脑端打开开发版，并同步更新交接文档；确保说明与当前目录和实际入口一致。
-- 完成：核对父目录 `start-dev.cmd` 与仓库内 `scripts/start-dev.mjs`，确认父级 `.cmd` 仍进入不存在的 `SpeakHub-master`，当前实际仓库为 `inspace`。更新 `docs/current-state.md`、`docs/code-map.md`、`docs/dev-startup.md`，将可用入口改为在仓库根运行 `node scripts/start-dev.mjs`，保留 `--check`／`--profile` 用法与旧布局的历史验证说明。未改业务代码。
-- 验证（命令和日志）：核对目录列表、脚本内容及本机 Node.js v24.15.0／pnpm 10.34.7 可用；仅文档修改，不重跑应用测试。
-- 提交：本次文档提交（未 push、未打包、未升版）。
-- 未完成／下一步：父目录外层 `start-dev.cmd` 与 `AGENTS.md` 仍描述旧目录布局，本次不改仓库外文件；需要双击启动时可将外层脚本目标改为 `inspace` 或使用上述仓库根命令。
-- 注意／线索：当前仓库位于 `E:\yasituofu\speakhub-reprogram\inspace`；开发版默认使用 `tmp/dev-profile`，不要删改真实学习数据。
-
 模板：
 
 ```text
@@ -22,6 +13,24 @@
 - 未完成／下一步：
 - 注意／线索：
 ```
+
+## 2026-12-30 17:51 +08:00 | DSH（DeepSeek Harness） | 新增可双击的开发版启动器
+
+- 目标／验收标准：用户双击即可在本机启动开发版，不进入已不存在的旧目录。
+- 完成：新增仓库根 `start-dev.cmd`（纯 ASCII、CRLF；补 `%APPDATA%\npm` 到 PATH、清除 `ELECTRON_RUN_AS_NODE`、缺 node／pnpm 或启动失败时暂停提示）；父目录 `../start-dev.cmd` 改为调用仓库根脚本；同步更新 `docs/current-state.md`、`docs/code-map.md`、`docs/dev-startup.md` 与父目录 `AGENTS.md`。首次试写 UTF-8/LF 版批处理被 `cmd.exe` 错误解析，发现后改为 ASCII/CRLF 并复测通过。
+- 验证（命令和日志）：`cmd /c "start-dev.cmd --check"` 与 `cmd /c "..\start-dev.cmd --check"` 均输出“Electron 启动检查通过”并以退出码 0 结束（使用缓存 `C:\Users\redcloud\AppData\Local\SpeakHub\dev-runtime\38.8.6-62c62d170a95aa4a\electron.exe`）；确认脚本非 ASCII 字节为 0、全部为 CRLF。另以 `start-dev.cmd --profile tmp\qa-launcher-doubleclick` 走真实启动链路：完成 main/preload/renderer 开发构建、Vite 服务于 `http://localhost:5173/` 并启动缓存的 Electron 进程；随后按命令行中的隔离 profile 精确停止相关进程并删除该隔离 profile，残留为 0，日志确认无启动报错。未触碰 `tmp/dev-profile`。
+- 提交：本次提交（未 push、未打包、未升版）。
+- 未完成／下一步：双击后的实际界面使用由用户验收（隔离路径已自动验证可完成构建并启动 Electron）；如遇问题查看启动窗口中的错误信息。
+- 注意／线索：批处理不要写非 ASCII 字符或使用 LF-only；使用 ASCII + CRLF。批处理内已清空 `ELECTRON_RUN_AS_NODE`，默认数据目录 `tmp/dev-profile`。
+
+## 2026-12-30 17:46 +08:00 | DSH（DeepSeek Harness） | 修正开发版启动入口说明
+
+- 目标／验收标准：回答用户如何在电脑端打开开发版，并同步更新交接文档；确保说明与当前目录和实际入口一致。
+- 完成：核对父目录 `start-dev.cmd` 与仓库内 `scripts/start-dev.mjs`，确认父级 `.cmd` 仍进入不存在的 `SpeakHub-master`，当前实际仓库为 `inspace`。更新 `docs/current-state.md`、`docs/code-map.md`、`docs/dev-startup.md`，将可用入口改为在仓库根运行 `node scripts/start-dev.mjs`，保留 `--check`／`--profile` 用法与旧布局的历史验证说明。未改业务代码。
+- 验证（命令和日志）：核对目录列表、脚本内容及本机 Node.js v24.15.0／pnpm 10.34.7 可用；仅文档修改，不重跑应用测试。
+- 提交：`c8f694f docs: correct development launch instructions`（未 push、未打包、未升版）。
+- 未完成／下一步：当时父目录外层 `start-dev.cmd` 与 `AGENTS.md` 仍描述旧目录布局；后续会话已修复（见上一条）。
+- 注意／线索：当前仓库位于 `E:\yasituofu\speakhub-reprogram\inspace`；开发版默认使用 `tmp/dev-profile`，不要删改真实学习数据。
 
 ## 2026-12-30 17:35 +08:00 | DSH（DeepSeek Harness） | 集成 Open Learner Dict 离线英汉双解词典
 
