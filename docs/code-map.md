@@ -193,7 +193,7 @@ pnpm package:win prepares a private x64 interpreter, CPU dependencies, Node and 
 
 ## Windows App Icon
 
-- Source artwork: `resources/app-icon-rounded.png`; Windows executable, installer, desktop shortcut, and taskbar use `resources/app-icon-rounded.ico` through `package.json`.
-- During development, `src/main/index.ts` explicitly supplies the same `.ico` to the main window; after packaging, Windows uses the executable icon.
-- Verify with `pnpm package:win`, then inspect the installer and installed desktop shortcut on Windows.
-
+- Artwork: the teal gradient rounded tile with the white lowercase `inspace` wordmark. `resources/app-icon-rounded.png` / `.ico` (rounded, transparent corners) are used by the Windows executable, installer, desktop shortcut, and taskbar through `package.json`; `resources/app-icon.png` / `.ico` are the square full-bleed variants.
+- Regenerate every icon asset from that one source with `python scripts/build-app-icons.py` (Python 3 + Pillow, Windows Segoe UI Black `seguibl.ttf`): it writes the four files in `resources/`, `src/renderer/assets/app-icon.png` (square copy), and `src/renderer/assets/app-icon-transparent.png` (transparent two-tone wordmark used in the light title bar).
+- During development, `src/main/index.ts` explicitly supplies the `.ico` to the main window; after packaging, Windows uses the executable icon. The title bar uses `src/renderer/assets/app-icon-transparent.png` via `.sh-wordmark img` in `src/renderer/PracticeApp.tsx` / `src/renderer/practice.css` (`height: 24px`, width auto).
+- Verify code changes with `pnpm lint`, `pnpm test`, and `pnpm build`. Icon changes only reach the installer, shortcuts, and packaged executable after `pnpm package:win`; inspect the installer and installed desktop shortcut on Windows.
