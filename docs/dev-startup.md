@@ -1,6 +1,8 @@
 # 开发版启动
 
-双击上一级 `start-dev.cmd`。脚本进入源码目录，保留原来的 `tmp/dev-profile`，调用 `scripts/start-dev.mjs` 后启动 `pnpm dev`。Node.js 和 pnpm 仍需已安装。
+当前仓库目录是 `inspace`，请在仓库根打开 PowerShell 并运行 `node scripts\start-dev.mjs`。脚本保留原来的 `tmp/dev-profile`，准备运行时后启动 `pnpm dev`。Node.js 和 pnpm 仍需已安装。
+
+2026-12-30 核对：父目录的 `start-dev.cmd` 仍执行 `cd /d "%~dp0SpeakHub-master"`，而当前父目录只有 `inspace`、不存在 `SpeakHub-master`，因此该 `.cmd` 已失效，不能直接双击。下文“上一级 `.cmd`”和 `.cmd --check` 的记录是旧目录布局下的历史验证；当前入口以 `node scripts\start-dev.mjs` 为准。
 
 2026-10-22 的本机问题：项目目录中的 Electron 38.8.6 在应用代码运行前退出，`--version` 也返回 0x80000003。原生诊断定位到 Chromium 沙箱创建 alternate window station 失败（返回码 12，Windows ACCESS_DENIED 5）。原始归档校验一致，重新解压及 38.3.0 对照同样失败；同一份完整运行时复制到 C 盘用户本地缓存后能正常启动。具体 Windows 路径权限／策略成因尚未确认，不应把它归因于应用业务代码。
 
@@ -23,11 +25,11 @@
 诊断入口：
 
 ```powershell
-..\start-dev.cmd --check
-..\start-dev.cmd --profile tmp\qa-startup-launcher-profile
+node scripts\start-dev.mjs --check
+node scripts\start-dev.mjs --profile tmp\qa-startup-launcher-profile
 ```
 
-`--check` 只检查／准备运行时，不启动学习软件。`--profile` 只供隔离验收，平时直接双击不加参数。错误会保留在启动窗口，避免无提示退出。
+`--check` 只检查／准备运行时，不启动学习软件。`--profile` 只供隔离验收，平时在仓库根运行 `node scripts\start-dev.mjs` 不加参数。错误会保留在启动窗口，避免无提示退出。
 
 验证：修复后 `.cmd --check` 通过，`.cmd --profile ...` 实际完成开发构建并打开 inspace 窗口，退出后启动器返回 0。日志 `tmp/qa-startup-launcher.log`。实际 Electron 原生批注验收 `tmp/qa-annotation.cjs` 通过所有入口、真实 IPC 校验、三种窗口大小和进程重启持久化，零 pageerror；日志 `tmp/qa-annotation-native-after-startup.log`。该 QA 脚本可通过 `QA_ELECTRON_EXECUTABLE` 指定上述缓存中的 electron.exe，使用一次性 profile、本地网页和音频夹具，不向真实账号发送测试内容。
 

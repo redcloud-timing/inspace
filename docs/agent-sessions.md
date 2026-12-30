@@ -2,6 +2,15 @@
 
 > 只追加，最新在最上面。每次结束由本轮智能体补一条；它不是聊天全文，也不记录账号、Cookie、密钥和个人学习内容。需要细节时查提交、验证日志和 `docs/code-map.md`。
 
+## 2026-12-30 17:46 +08:00 | DSH（DeepSeek Harness） | 修正开发版启动入口说明
+
+- 目标／验收标准：回答用户如何在电脑端打开开发版，并同步更新交接文档；确保说明与当前目录和实际入口一致。
+- 完成：核对父目录 `start-dev.cmd` 与仓库内 `scripts/start-dev.mjs`，确认父级 `.cmd` 仍进入不存在的 `SpeakHub-master`，当前实际仓库为 `inspace`。更新 `docs/current-state.md`、`docs/code-map.md`、`docs/dev-startup.md`，将可用入口改为在仓库根运行 `node scripts/start-dev.mjs`，保留 `--check`／`--profile` 用法与旧布局的历史验证说明。未改业务代码。
+- 验证（命令和日志）：核对目录列表、脚本内容及本机 Node.js v24.15.0／pnpm 10.34.7 可用；仅文档修改，不重跑应用测试。
+- 提交：本次文档提交（未 push、未打包、未升版）。
+- 未完成／下一步：父目录外层 `start-dev.cmd` 与 `AGENTS.md` 仍描述旧目录布局，本次不改仓库外文件；需要双击启动时可将外层脚本目标改为 `inspace` 或使用上述仓库根命令。
+- 注意／线索：当前仓库位于 `E:\yasituofu\speakhub-reprogram\inspace`；开发版默认使用 `tmp/dev-profile`，不要删改真实学习数据。
+
 模板：
 
 ```text

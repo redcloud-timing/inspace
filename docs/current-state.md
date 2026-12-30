@@ -2,7 +2,7 @@
 
 > 给接手的智能体／人：这是最新工作快照，保持一页，不写长历史。每次工作结束更新本文件；过程记录写到 `docs/agent-sessions.md`，更早的历史查 Git 和已有文档。
 
-最后核对：2026-12-30 17:35 +08:00
+最后核对：2026-12-30 17:46 +08:00
 
 ## 现在
 
@@ -13,6 +13,7 @@
 
 ## 最近完成
 
+- 2026-12-30：修正开发版启动说明。当前仓库实际目录是 `inspace`，父目录 `start-dev.cmd` 仍 `cd` 到不存在的 `SpeakHub-master`，不可直接使用；请在仓库根运行 `node scripts/start-dev.mjs`。仅文档修改。
 - 2026-12-30：集成 Open Learner Dict 离线英汉双解词典（上游 v1.2.0，CC BY-SA 4.0）。主进程新增惰性只读 SQLite 查询层、MDD 音频读取器和独立资源管理器；文字 SQLite、单词音频 MDD、例句 MDD 分别在 `userData/dictionary/assets/` 下管理，可独立导入/移除、热切换且不触碰学习档案。字幕、视频训练、AI 对话与生词复习接入统一词典浮层，支持英/美音、双语切换、词内跳查与返回、选区查短语、收藏携带原语境；设置页新增本地词典管理。详见 `docs/code-map.md` 的本地词典章节。
 - 本轮词典验证：全量 `vitest run` 66 个文件／440 项通过、4 项 gated 跳过；连接真实 SQLite/MDD 的 `open-learner-dictionary.test.ts` 9/9 通过；`pnpm lint` 与 `pnpm build` 通过；真实查词平均 0.33–4.20 ms。用隔离 profile 启动构建后的应用，设置页显示文字词库 v1.2.0、75.3 MB、137,820 个词条，IPC 查询 8 个验收词全部符合预期，音频缺失时返回可读提示。词库/音频大文件仅在 `tmp/old-dict/`，未提交、未打包。
 - 2026-12-30：应用图标改为青绿渐变圆角方块 + 白色小写 `inspace` 字标，标题栏改用透明两色字标（`src/renderer/assets/app-icon-transparent.png`，高 24px）并移除重复文字；新增 `scripts/build-app-icons.py`，从同一来源重新生成 `resources/` 和 `src/renderer/assets/` 的图标。
@@ -27,7 +28,7 @@
 - 架构、调用链、修复历史和验证入口：`docs/code-map.md`（具体任务先读相关章节）。
 - 视频训练／打包相关：`docs/video-trainer.md`、根目录 `agent.md`（打包、升版、发布前必读）。
 - 本地词典：`src/shared/dictionary.ts`、`src/main/open-learner-dictionary.ts`、`src/main/mdd-reader.ts`、`src/main/dictionary-manager.ts`、`src/renderer/DictionaryPopover.tsx`、`src/renderer/DictionarySettings.tsx`、`src/renderer/dictionary.css`；测试数据与下载件在 `tmp/old-dict/`（忽略）。
-- 本地开发启动：父目录 `start-dev.cmd`，实际执行仓库内 `scripts/start-dev.mjs`。
+- 本地开发启动：在仓库根 `inspace` 运行 `node scripts/start-dev.mjs`（本机已安装 Node.js v24.15.0 与 pnpm 10.34.7）；`--check` 只检查／准备运行时，`--profile <目录>` 使用隔离数据目录，默认 `tmp/dev-profile`。父目录 `../start-dev.cmd` 仍指向不存在的 `SpeakHub-master`，当前不可用。详见 `docs/dev-startup.md`。
 - 真实开发数据：`tmp/dev-profile`，包含登录信息、设置和学习档案；**不要删除、重置、提交或拿来做自动验收**。自动检查请用隔离的临时 profile。
 - 可复用的自动验收脚本和日志在 `tmp/`；`tmp/` 和 `release/` 都被忽略，不随 Git 交接。
 
