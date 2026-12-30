@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-30 18:59 +08:00 | Codex | EPUB 精读与英语朗读方案复核
+
+- 目标／验收标准：先分析 EPUB 逐句学习、单句 AI 讨论及高质量英语语音，给出可实施的默认方案、费用与验证方法。
+- 完成：修订 `docs/ebook-learning-design.md`。覆盖保留原段的可逆句界、分章持久化、长句朗读分块、讨论固定来源、收藏触发后台合成的隐私边界。核对 W3C Media Overlays、Edge、Azure、ElevenLabs 及 Kokoro 资料，链接与预算假设见设计。
+- 验证：Node 24.15.0 内联调用现有切句函数，复现含 `$3.14`、`U.S.` 的原文丢字，并验证句数组 20,000/20,001 上限。`node ./node_modules/vitest/vitest.mjs run src/shared/trainer.test.ts src/shared/trainer-companion.test.ts src/main/trainer.test.ts src/main/tts-cache.test.ts --maxWorkers=2` 4 文件 29 项通过，仅覆盖现状。文档改动通过 `git diff --check -- docs`。
+- 提交：本条目所在的本地文档提交。无业务代码、依赖或验证入口变更，未更新 `docs/code-map.md`。未升版、打包或 push。
+- 未完成／下一步：未实现书籍功能，未试听或访问真实账号。若进入开发，先做 EPUB 夹具与可逆句界测试，再接入逐句播放和文字讨论。
+- 注意／线索：接手时 `resources/trainer/{speech_segments,test_segments}.py`、`src/shared/trainer{,.test}.ts` 已修改，原样保留，未纳入提交。
+
 ## 2026-12-30 18:49 +08:00 | DSH（DeepSeek Harness） | 排查音频分割句尾／尾词被截断
 
 - 目标／验收标准：阅读 AGENTS.md 后定位「一句话最后一个单词只有一半的音、后面的音没了」的原因，并分析解决办法；本轮只做代码与数据排查，不改业务代码。
