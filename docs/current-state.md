@@ -2,14 +2,14 @@
 
 > 给接手的智能体／人：这是最新工作快照，保持一页，不写长历史。每次工作结束更新本文件；过程记录写到 `docs/agent-sessions.md`，更早的历史查 Git 和已有文档。
 
-最后核对：2026-12-30 19:32 +08:00
+最后核对：2026-12-30 21:25 +08:00
 
 ## 现在
 
 - 产品：inspace（原 SpeakHub），Windows Electron 应用，版本 **0.3.1**。
 - 仓库：分支 `main`；最新发布基线是 `1a39ffc`（Ship inspace 0.3.1 self-contained Windows trainer and fresh-install checks），其后有 2026-12-30 的图标改造和文档提交。当前 HEAD 以 `git log -1` 为准。
 - 发布：origin 已有 `v0.3.1` tag，公开的 GitHub Release 页面可访问；父 GitHub 仓库为 `redcloud-timing/inspace`。本机安装包是 `release/inspace-0.3.1-Setup.exe`（380,635,224 字节，2026-12-29 构建，仍是旧图标）。注意 `release/` 被 Git 忽略。
-- 活动任务：**无**。书籍精读首版已在开发版实现，按用户选择使用现有 Edge 朗读。未升版、打包、push 或创建 Release。
+- 书籍精读首版已在开发版实现，沿用 Edge 朗读。用户正在讨论阅读体验改进，期望减少逐句等待、一次多读一些、同一场 AI 语音对话持续多句。后续讨论见 `docs/agent-sessions.md` 顶部，尚未改动功能。
 
 ## 最近完成
 
