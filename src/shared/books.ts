@@ -7,7 +7,7 @@ export const bookId = z.string().regex(/^[a-f0-9]{64}$/)
 const index = z.number().int().nonnegative()
 export const positionSchema = z.object({ id: bookId, chapter: index, paragraph: index, offset: index })
 export const bookSourceSchema = positionSchema.extend({ title: z.string().max(500), quote: z.string().max(10000) })
-export const progressSchema = positionSchema.extend({ sentence: index.optional(), voice: z.enum(bookVoices), rate: z.number().min(.5).max(2) })
+export const progressSchema = positionSchema.extend({ sentence: index.optional(), prefetch: z.boolean().optional(), voice: z.enum(bookVoices), rate: z.number().min(.5).max(2) })
 export const manifestSchema = z.object({
   id: bookId, title: z.string().max(300), author: z.string().max(300),
   chapters: z.array(z.object({ title: z.string().max(300), count: index.positive() })).nonempty()

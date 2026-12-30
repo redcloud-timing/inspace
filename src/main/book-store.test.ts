@@ -39,7 +39,7 @@ it.each([2, 3])('reads spine and TOC in EPUB %i and persists the exact source ac
   expect(book.chapters).toEqual([{ title: 'Beginning', count: 3 }, { title: 'End', count: 1 }])
   const data = store.chapter(book.id, 0)
   expect(data.paragraphs).toEqual(['Dr. Lee paid $3.14. He left. Next & last.'])
-  const at = { ...book.progress, offset: data.sentences[1].offset, rate: .8 }
+  const at = { ...book.progress, offset: data.sentences[1].offset, rate: .8, prefetch: true }
   store.progress(at)
   expect((await new BookStore(root).importEpub(path)).progress).toEqual({ ...at, sentence: 1 })
   expect(store.list()).toHaveLength(1)

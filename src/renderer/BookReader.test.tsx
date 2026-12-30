@@ -44,6 +44,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.clearAllMocks()
 })
@@ -86,4 +87,63 @@ it('stops audio and pins a discussion to the selected sentence until explicitly 
   expect(start).toHaveBeenCalledWith(expect.objectContaining({ offset: 0 }), '分析句子结构', false)
   await click('改聊当前句')
   expect(container.querySelector('blockquote')?.textContent).toBe('Two.')
+})
+
+async function openParagraphs() {
+  const paragraphs = ['First. Second.', 'Third word.', 'Fourth.', 'Fifth.', 'Sixth.']
+  const sentences = [{ paragraph: 0, offset: 0, end: 7 }, { paragraph: 0, offset: 7, end: 14 },
+    ...paragraphs.slice(1).map((line, i) => ({ paragraph: i + 1, offset: 0, end: line.length }))]
+  await click('书架')
+  window.speaksub.books.chapter = async () => ({ paragraphs, sentences })
+  await click('继续精读')
+  expect([...container.querySelectorAll('.bk-lines p')].map(p => p.textContent)).toEqual(paragraphs)
+}
+it('selects within whole paragraphs, plays one sentence and looks up a selection in a different sentence', async () => {
+  await openParagraphs()
+  const lookup = vi.fn(async () => ({ found: false, entries: [], suggestions: [] }))
+  Object.assign(window.speaksub, { dictionary: { lookup } })
+  const sentences = container.querySelectorAll<HTMLElement>('.bk-sentence')
+  await act(async () => sentences[1].click())
+  expect(current()).toBe('Second.')
+  expect(lookup).not.toHaveBeenCalled()
+  await click('播放')
+  await act(async () => { player.onended!(new Event('ended')) })
+  expect(current()).toBe('Second.')
+  expect(window.speaksub.trainer.tts).toHaveBeenCalledExactlyOnceWith('Second.', 'en-GB', 'en-GB-SoniaNeural')
+  const range = document.createRange()
+  range.setStart(sentences[2].firstChild!, 0)
+  range.setEnd(sentences[2].firstChild!, 10)
+  window.getSelection()!.addRange(range)
+  await act(async () => { sentences[2].dispatchEvent(new MouseEvent('mouseup', { bubbles: true })) })
+  expect(current()).toBe('Third word.')
+  expect(lookup).toHaveBeenCalledWith('Third word', 'Third word.')
+  expect(window.speaksub.books.save).toHaveBeenLastCalledWith(expect.objectContaining({ paragraph: 1, offset: 0 }))
+})
+it('warms only the selected and next three sentences after opt-in without playing them', async () => {
+  await openParagraphs()
+  vi.useFakeTimers()
+  const toggle = container.querySelector<HTMLInputElement>('.bk-options input')!
+  await act(async () => toggle.click())
+  await vi.advanceTimersByTimeAsync(250)
+  expect(vi.mocked(window.speaksub.trainer.tts).mock.calls.map(c => c[0])).toEqual(['First.', 'Second.', 'Third word.', 'Fourth.'])
+  expect(play).not.toHaveBeenCalled()
+  await click('下一句')
+  await vi.advanceTimersByTimeAsync(250)
+  expect(vi.mocked(window.speaksub.trainer.tts).mock.calls.map(c => c[0])).toEqual(['First.', 'Second.', 'Third word.', 'Fourth.', 'Fifth.'])
+})
+it('drops stale work on jumps and allows foreground playback during a pending prefetch', async () => {
+  await openParagraphs()
+  vi.useFakeTimers()
+  const tts = vi.mocked(window.speaksub.trainer.tts)
+  let done!: (data: typeof sound) => void
+  tts.mockImplementationOnce(() => new Promise(resolve => { done = resolve }))
+  await act(async () => container.querySelector<HTMLInputElement>('.bk-options input')!.click())
+  await vi.advanceTimersByTimeAsync(250)
+  await act(async () => container.querySelectorAll<HTMLElement>('.bk-sentence')[4].click())
+  await click('播放')
+  expect(play).toHaveBeenCalledOnce()
+  await act(async () => container.querySelector<HTMLInputElement>('.bk-options input')!.click())
+  done(sound)
+  await vi.advanceTimersByTimeAsync(300)
+  expect(tts.mock.calls.map(c => c[0])).toEqual(['First.', 'Fifth.'])
 })

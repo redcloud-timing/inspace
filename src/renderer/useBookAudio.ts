@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { speechChunks, type BookProgress } from '../shared/books'
+import { sentenceText, speechChunks, type Book, type BookChapter, type BookProgress } from '../shared/books'
 import { userFacingError } from '../shared/user-facing-error'
 
 type Status = 'idle' | 'loading' | 'playing' | 'paused'
@@ -23,7 +23,7 @@ export function useBookAudio(onError: (message: string) => void) {
     setActive(-1)
   }
   useEffect(() => stop, [])
-  const play = (text: string, prefs: BookProgress, ended: () => void, prefetch?: string) => {
+  const play = (text: string, prefs: BookProgress, ended: () => void) => {
     stop()
     onError('')
     const token = generation.current
@@ -57,7 +57,6 @@ export function useBookAudio(onError: (message: string) => void) {
       await audio.play()
       if (token !== generation.current || player.current !== audio) return
       setStatus('playing')
-      if (prefetch && i === chunks.length - 1) void synth(speechChunks(prefetch)[0]).catch(() => undefined)
       // Never infer a cut point from a word mark. Only highlight reliable matches.
       const words = text.match(/[A-Za-z]+(?:['’\-][A-Za-z]+)*/g)
       if (chunks.length === 1 && words?.length === result.marks.length &&
@@ -84,4 +83,43 @@ export function useBookAudio(onError: (message: string) => void) {
     }
   }
   return { play, stop, toggle, status, active }
+}
+
+type ReadingPage = { book: Book; data: BookChapter; progress: BookProgress; index: number }
+
+// Share TtsCache's disk hits and in-flight requests with playback. Only queue
+// one speculative request at a time. Foreground play never waits on this worker.
+export function useBookPrefetch(page?: ReadingPage) {
+  const pending = useRef(Promise.resolve())
+  const prepared = useRef(new Set<string>())
+  useEffect(() => {
+    if (!page?.progress.prefetch) { prepared.current.clear(); return }
+    const { book, progress, data, index } = page
+    const { voice } = progress
+    let cancelled = false
+    const warm = async () => {
+      const keep = new Set<string>()
+      let remaining = 4
+      for (let c = progress.chapter; remaining && c < book.chapters.length; c++) {
+        const part = c === progress.chapter ? data : await window.speaksub.books.chapter(book.id, c)
+        if (cancelled) return
+        for (const s of part.sentences.slice(c === progress.chapter ? index : 0, (c === progress.chapter ? index : 0) + remaining)) {
+          remaining--
+          for (const chunk of speechChunks(sentenceText(part, s))) {
+            const key = voice + ':' + chunk
+            keep.add(key)
+            if (prepared.current.has(key)) continue
+            await window.speaksub.trainer.tts(chunk, voice.slice(0, 5), voice)
+            if (cancelled) return
+            prepared.current.add(key)
+          }
+        }
+      }
+      prepared.current = keep
+    }
+    const timer = setTimeout(() => {
+      pending.current = pending.current.then(() => cancelled ? undefined : warm()).catch(() => undefined)
+    }, 200)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [page])
 }
