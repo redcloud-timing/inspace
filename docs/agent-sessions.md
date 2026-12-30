@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-30 18:49 +08:00 | DSH（DeepSeek Harness） | 排查音频分割句尾／尾词被截断
+
+- 目标／验收标准：阅读 AGENTS.md 后定位「一句话最后一个单词只有一半的音、后面的音没了」的原因，并分析解决办法；本轮只做代码与数据排查，不改业务代码。
+- 完成：定位到两段逻辑叠加。`resources/trainer/speech_segments.py` 的 `align_words`／`segment_words` 把句子 `end` 设为最后一个词的结束时间（forced alignment 字符跨度末尾或 faster-whisper word_timestamps 词边界），只到最后一个对齐音素，不含词尾收音／衰减；`src/shared/trainer.ts` 的 `trainerPlaybackRange`（第 76-85 行）句尾只补 `max(0, min(0.18, (next.start - end) / 2))`，`src/renderer/VideoTrainer.tsx` 播放到 `range.end` 即 `pause()`。用公开 QA 结果 `tmp/segmentation-result.json`（253 句：aligned 44、recognized 205、estimated 4）统计：227/253 句补白被 0.18s 封顶，11 句 ≤0.05s（6 句为 0，如 `environment.`、`moment.`、`wonderful`、`then`、`voice,`、`it.`），而句中位数空档 1.06s；按时间来源 aligned 仅 2/44、recognized 8/205 句 ≤0.05s。用 ffmpeg 解码 `tmp/segmentation-audit/*.mp3`（16 条句片段，命名 `pair-N-segment-M`，M 为 1-based 句序号；10/13 条时长与当前结果按 `trainerPlaybackRange` 公式精确吻合）计算尾部 RMS：7 条末 100ms RMS > 整段 RMS 的 30%，6 条末 50ms > 30%，10 条末 100ms 峰值 >0.05；例如 `pair-3-segment-58.mp3` 末 100ms／整段 RMS=0.83、末 50ms=0.65、末 100ms 峰值 0.262，`pair-3-segment-64.mp3` 末 100ms／整段=0.63。证实切点落在语音仍有明显能量处。分析中的修复方向（未落地）：给句尾增加词尾释放量；用尾部能量／VAD 在可闻静音处找真正句尾；提高并自适应句尾补白上限（利用中位 1.06s 空档）；调整与下一句间隔半分、下限 0 导致紧邻句无补白的规则；补 `trainerPlaybackRange` 与切分端点测试。
+- 验证（命令和日志）：只读检查代码与 Git 历史；用内联 Python（ffmpeg/ffprobe 解码）核对 `tmp/segmentation-result.json` 与 `tmp/segmentation-audit/*.mp3` 的时长及尾部 RMS；未运行应用测试（无业务代码变更）。本轮工作区仅本文件和 `docs/current-state.md` 的文档改动。
+- 提交：本条目所在的本地文档提交（未 push、未打包、未升版；未改业务代码，故未更新 `docs/code-map.md`）。
+- 未完成／下一步：等待用户确认修复方案并实施；建议优先去掉固定 0.18s 截断、改为按真实静音边界取句尾并保留不小于约 0.25–0.35s 的尾音余量，再处理词尾时间戳本身偏早的问题。真实账号／真实学习档案未触碰。
+- 注意／线索：本轮用到的 QA 缓存与审计片段均在 Git 忽略的 `tmp/`（`tmp/qa-trainer-profile-FPxDfH`、`tmp/segmentation-audit`），不提交；`tmp/segmentation-audit` 中有 3 条片段的索引对应旧版结果，其余 10 条与当前结果公式吻合。`trainerPlaybackRange` 在应用里只约束原音频的 `<audio>` 播放终点；审计 mp3 是按同一范围切出的诊断样本。
+
 ## 2026-12-30 18:50 +08:00 | DSH（DeepSeek Harness） | 设计 EPUB 书籍逐句学习与高质量英语语音
 
 - 目标／验收标准：阅读 AGENTS.md 与现有训练器代码后，给出「导入 EPUB → 自动分章、分段、断句 → 逐句学习 → 就当前句与 AI 讨论」的设计，并回答如何获得高质量英语语音；本轮只产出设计文档，不改业务代码。

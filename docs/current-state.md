@@ -2,7 +2,7 @@
 
 > 给接手的智能体／人：这是最新工作快照，保持一页，不写长历史。每次工作结束更新本文件；过程记录写到 `docs/agent-sessions.md`，更早的历史查 Git 和已有文档。
 
-最后核对：2026-12-30 18:50 +08:00
+最后核对：2026-12-30 18:49 +08:00
 
 ## 现在
 
@@ -13,6 +13,7 @@
 
 ## 最近完成
 
+- 2026-12-30：完成「音频分割尾词被截断」只读排查（未改业务代码）。根因：句子结束时间取最后一个词的 forced-align／Whisper 词尾，不含尾音／收音衰减；播放范围 `trainerPlaybackRange` 的句尾补白为 `min(0.18s, 与下一句间隔/2)`。公开 QA 253 句中 227 句被 0.18s 封顶、11 句句尾补白 ≤0.05s（6 句为 0）；16 条审计片段中 7 条末 100ms 能量高于整段 RMS 的 30%、10 条末 100ms 峰值 >0.05，证实切在仍发声时。待定修复：按真实静音／能量检测或提高句尾补白上限，并调整「间隔半分且下限 0」规则；详见 `docs/agent-sessions.md`。
 - 2026-12-30：新增 EPUB 书籍逐句学习设计草案 `docs/ebook-learning-design.md`（未实现）。建议书籍独立存储、按章加载，复用 Edge TTS／缓存并增加 provider 抽象，AI 讨论只发送当前句与有界上下文；本轮未改业务代码、依赖、版本。
 - 2026-12-30：仓库搬到 `E:\inspace` 后修复开发启动失败（`Cannot find module 'electron/package.json'`）。根因是 Windows 上 pnpm 的 `node_modules` junction 与 `.bin` shim 记录了绝对路径，搬家后全部指向旧目录；已按锁文件用本机 store 重装并补装 Electron 运行时（`dist\electron.exe`），未改依赖清单或锁文件。`scripts/start-dev.mjs` 现会在项目内 Electron 缺失／失效时自动执行 `pnpm install --frozen-lockfile`，在 `dist\electron.exe` 缺失时自动补跑 `install.js`；`.cmd` 与 `.mjs` 均不依赖当前目录，可从任意目录或快捷方式调用 `E:\inspace\start-dev.cmd`。验证：在模拟搬家的带空格路径副本中自愈成功；在仓库外目录 `--check` 返回 0；隔离 profile 真实启动（构建、Vite 服务、Electron 窗口响应）通过并清理；`pnpm lint`、`pnpm build` 通过。
 - 2026-12-30：新增可双击的开发版启动器。仓库根 `start-dev.cmd` 调用 `scripts/start-dev.mjs`（纯 ASCII + CRLF，检查 Node.js／pnpm，失败时暂停提示）；父目录 `start-dev.cmd` 已改为转调仓库根入口；仅脚本与文档修改。已用 `--check` 验证两处入口，并以隔离 profile 经启动器完成一次真实开发构建与 Electron 启动验证（进程与临时数据已清理，未触碰 `tmp/dev-profile`）。
