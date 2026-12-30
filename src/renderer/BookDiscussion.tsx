@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { bookQuote, type BookChapter, type BookPosition } from '../shared/books'
-import type { PracticeSession, TranscriptEvent } from '../shared/types'
+import type { MicrophoneGateState, PracticeSession, TranscriptEvent } from '../shared/types'
 import { userFacingError } from '../shared/user-facing-error'
 
 export interface DiscussionProps {
   session?: PracticeSession
+  microphone?: MicrophoneGateState
+  startVoice?: (at: BookPosition) => Promise<void>
   events: TranscriptEvent[]
   ready: boolean
   busy: boolean

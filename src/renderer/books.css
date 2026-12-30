@@ -45,6 +45,8 @@
 .bk-current button.dict-inline-word:hover,.bk-current button.spoken { background:#f8e3a9; }
 .bk-actions,.bk-options,.bk-play,.bk-edit div { justify-content:center; flex-wrap:wrap; font-size:13px; gap:5px; }
 .bk-page .bk-actions button.bk-discuss { color:#20624b; background:#e5efe6; font-weight:600; }
+.bk-voice { display:flex; justify-content:center; flex-wrap:wrap; align-items:center; gap:12px; padding:8px; background:#edf4eb; border-radius:12px; color:#325342; font-size:14px; }
+.bk-voice .sh-primary { padding:7px 14px; }
 .bk-actions { margin:0 0 12px; }
 .bk-play { gap:clamp(6px,2vw,36px); padding:16px 0 10px; border-top:1px solid var(--sh-line); font-size:15px; }
 .bk-play .sh-primary { min-width:112px; border-radius:28px; }

@@ -97,6 +97,7 @@ export function DictionaryPopover({ query, sentence, className = '', style, onFa
   const [favoriteSaved, setFavoriteSaved] = useState(false)
   const [favoriteError, setFavoriteError] = useState('')
   const requestSequence = useRef(0)
+  const audioSequence = useRef(0)
   const audioRef = useRef<HTMLAudioElement | undefined>(undefined)
   const audioUrlRef = useRef<string | undefined>(undefined)
   const currentQuery = history[history.length - 1]
@@ -154,6 +155,7 @@ export function DictionaryPopover({ query, sentence, className = '', style, onFa
   }, [currentQuery, sentence])
 
   const stopAudio = useCallback(() => {
+    audioSequence.current++
     if (audioRef.current) { audioRef.current.pause(); audioRef.current = undefined }
     if (audioUrlRef.current) { URL.revokeObjectURL(audioUrlRef.current); audioUrlRef.current = undefined }
     setPlaying(undefined)
@@ -177,11 +179,13 @@ export function DictionaryPopover({ query, sentence, className = '', style, onFa
     if (!key) { setAudioMessage('这个词条没有可用的离线发音。'); return }
     setAudioMessage('')
     stopAudio()
+    const sequence = audioSequence.current
     setPlaying(slot)
     try {
       const dictionary = window.speaksub?.dictionary
       if (!dictionary) throw new Error('本地词典服务不可用。')
       const result = await dictionary.audio({ audioKey: key })
+      if (sequence !== audioSequence.current) return
       if (!result.found || !result.dataBase64) {
         setAudioMessage(result.message ?? '发音资源尚未安装，不影响查词。')
         setPlaying(undefined)
@@ -198,6 +202,7 @@ export function DictionaryPopover({ query, sentence, className = '', style, onFa
       audio.onerror = () => { stopAudio(); setAudioMessage('发音播放失败，不影响查词。') }
       await audio.play()
     } catch (err) {
+      if (sequence !== audioSequence.current) return
       stopAudio()
       setAudioMessage(userFacingError(err, '发音播放失败，不影响查词。'))
     }

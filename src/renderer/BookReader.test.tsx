@@ -147,3 +147,31 @@ it('drops stale work on jumps and allows foreground playback during a pending pr
   await vi.advanceTimersByTimeAsync(300)
   expect(tts.mock.calls.map(c => c[0])).toEqual(['First.', 'Fifth.'])
 })
+
+it('stops delayed playback for the session shortcut, mutes before replay and never sends navigation by itself', async () => {
+  const talk = vi.fn(async () => {})
+  const mute = vi.fn(async () => {})
+  let shortcut!: (id: string) => void
+  Object.assign(window.speaksub.books, { talk, mute, onVoiceShortcut: (listener: typeof shortcut) => { shortcut = listener; return () => {} } })
+  const session = { mode: 'voice', id: 'session' } as import('../shared/types').PracticeSession
+  const render = (active: boolean) => act(async () => root.render(<BookReader hidden={false}
+    chat={{ ready: true, busy: false, events: [], start, end: async () => {}, session, microphone: { active, available: true, shortcut: 'F9' } }}/>))
+  await render(false)
+  let done!: (data: typeof sound) => void
+  vi.mocked(window.speaksub.trainer.tts).mockImplementationOnce(() => new Promise(resolve => { done = resolve }))
+  await click('下一句')
+  await click('播放')
+  await act(async () => shortcut('old'))
+  expect(talk).not.toHaveBeenCalled()
+  await act(async () => shortcut('session'))
+  expect(talk).toHaveBeenCalledWith('session', expect.objectContaining({ offset: 5 }))
+  await act(async () => done(sound))
+  expect(play).not.toHaveBeenCalled()
+  await render(true)
+  mute.mockClear()
+  await click('重播')
+  expect(mute).toHaveBeenCalledBefore(play)
+  await click('上一句')
+  expect(talk).toHaveBeenCalledOnce()
+  expect(container.textContent).toContain('F9')
+})

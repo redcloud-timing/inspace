@@ -87,6 +87,17 @@ describe('DictionaryPopover', () => {
     await act(async () => { root.render(ui); await flush() })
   }
 
+  it('discards delayed dictionary audio after closing the popover before a voice discussion', async () => {
+    let finish!: (value: unknown) => void
+    audio.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const decode = vi.spyOn(window, 'atob')
+    await render(<DictionaryPopover query="software"/>)
+    await act(async () => view.querySelector<HTMLButtonElement>('[aria-label="播放英式发音"]')!.click())
+    await render(null)
+    await act(async () => finish({ found: true, dataBase64: 'SUQz' }))
+    expect(decode).not.toHaveBeenCalled()
+  })
+
   it('shows bilingual data, switches to English-only and follows inline words with back navigation', async () => {
     const onFavorite = vi.fn(async () => undefined)
     await render(<DictionaryPopover query="software" sentence="We use software every day." favoriteTerm="software" onFavorite={onFavorite} onClose={() => undefined}/>)

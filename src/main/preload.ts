@@ -60,6 +60,10 @@ const api: SpeakSubApi = {
     remove: id => ipcRenderer.invoke('books:remove', id),
     edit: (at, change) => ipcRenderer.invoke('books:edit', at, change),
     favorite: (at, term) => ipcRenderer.invoke('books:favorite', at, term),
+    startVoice: at => ipcRenderer.invoke('books:start-voice', at),
+    talk: (sessionId, at) => ipcRenderer.invoke('books:talk', sessionId, at),
+    mute: sessionId => ipcRenderer.invoke('books:mute', sessionId),
+    onVoiceShortcut: listener => onIpc('books:voice-shortcut', listener),
     discuss: (at, question, context) => ipcRenderer.invoke('books:discuss', at, question, context)
   },
   trainer: {

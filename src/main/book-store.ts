@@ -86,7 +86,7 @@ export class BookStore {
     if (this.loaded?.path !== path) this.loaded = { path, data: validateChapter(chapterSchema.parse(read(path))) }
     return this.loaded.data
   }
-  private resolve(input: unknown) {
+  resolve(input: unknown) {
     const at = positionSchema.parse(input)
     const data = this.chapter(at.id, at.chapter)
     const i = locate(data, at)
