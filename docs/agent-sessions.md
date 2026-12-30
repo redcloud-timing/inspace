@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-30 18:17 +08:00 | DSH（DeepSeek Harness） | 修复搬家后开发启动失败并让启动器自愈
+
+- 目标／验收标准：修复用户把工作目录换到 `E:\inspace` 后 `start-dev.cmd` 报 `启动失败：Cannot find module 'electron/package.json'`；让启动器在任意工作目录／目录搬家后仍能自动恢复并启动，且不改依赖清单、锁文件、不碰真实 `tmp/dev-profile`。
+- 完成：确认根因是 Windows 上 pnpm 的 `node_modules` junction（937 个）与 `.bin` shim 记录绝对路径，搬家后全部指向旧目录。以 `pnpm install --frozen-lockfile --force --store-dir E:\.pnpm-store\v10` 按锁文件重装；因重装后 Electron `dist\electron.exe` 缺失，运行 `node node_modules\electron\install.js` 从本机缓存补装。修改 `scripts/start-dev.mjs`：新增 `findInstalledElectron()` 直接检查 `node_modules\electron\package.json`（规避 `require.resolve` 缓存失败）、`runCommand()`、`ensureElectronInstalled()`；Electron 缺失时自动 `pnpm install --frozen-lockfile --config.confirmModulesPurge=false`，缺 `dist\electron.exe` 时自动跑 `install.js`，失败给出明确中文提示和手动命令。`.cmd` 原有 `cd /d "%~dp0"` 与 `.mjs` 的 `process.chdir(project)` 使入口不依赖当前目录（可从任意目录或快捷方式调用）。同步更新 `docs/current-state.md`、`docs/dev-startup.md`、`docs/code-map.md`（第 7 行 Development launcher）。
+- 验证（命令和日志）：仓库内 electron 解析与 `pnpm install` no-op 正常；从 `C:\Users\redcloud`、`C:\Windows\Temp` 调用 `E:\inspace\start-dev.cmd --check` 和 `node E:\inspace\scripts\start-dev.mjs --check` 均退出 0。构造临时搬家副本 `E:\inspace\tmp\move-repair-test\inspace moved`（旧 junction + 旧 `virtualStoreDir` + 旧 `.bin`），从仓库外运行副本启动器：自动 pnpm 重装（3.3s，428 包全部复用 store）、补全运行时，`--check` 退出 0；副本及 store 中该测试项目注册随后清理。真实启动 `start-dev.cmd --profile E:\inspace\tmp\qa-move-launch-profile` 完成 main/preload 构建、Vite `http://localhost:5173/`、Electron 窗口“inspace 口语练习室”响应正常，隔离 profile 生成 20 项；`taskkill /T` 停止相关进程后残留 0，隔离 profile 已删除；`tmp/dev-profile` 未被写（最后写入仍为 17:57:34）。`pnpm lint`、`pnpm build` 退出 0（`tmp/qa-move-lint.log`、`tmp/qa-move-build.log`）。
+- 提交：本条目所在的本地提交（未 push、未打包、未升版）。
+- 未完成／下一步：无代码遗留；用户可直接双击 `E:\inspace\start-dev.cmd` 验收界面。
+- 注意／线索：Windows pnpm junction／`.bin` 是绝对路径，搬目录后若不走启动器，需在仓库根运行 `pnpm install --frozen-lockfile` 并在必要时运行 `pnpm rebuild electron` 或 `node node_modules\electron\install.js`；临时测试副本创建时 `mklink /J` 可指向不存在的目标，`Remove-Item` 删除 pnpm store 的 projects junction 需用 `cmd /c rmdir`。`pnpm install --force` 重装后曾出现 Electron `dist` 缺失，需补跑 `install.js`。
+
 ## 2026-12-30 17:51 +08:00 | DSH（DeepSeek Harness） | 新增可双击的开发版启动器
 
 - 目标／验收标准：用户双击即可在本机启动开发版，不进入已不存在的旧目录。

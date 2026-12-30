@@ -1,13 +1,11 @@
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const require = createRequire(import.meta.url)
 process.chdir(project)
 delete process.env.ELECTRON_RUN_AS_NODE
 
@@ -23,10 +21,53 @@ function hash(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex')
 }
 
+function findInstalledElectron() {
+  // Check the filesystem directly: require.resolve caches a failed lookup, so
+  // it would keep reporting the pre-install miss after pnpm installs.
+  const electronDir = path.join(project, 'node_modules', 'electron')
+  return existsSync(path.join(electronDir, 'package.json')) ? electronDir : null
+}
+
+function runCommand(line, label) {
+  const result = spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', line], {
+    stdio: 'inherit', env: process.env, windowsVerbatimArguments: true
+  })
+  if (result.error) throw result.error
+  if (result.status !== 0) {
+    throw new Error(`${label}失败（退出码 ${result.status ?? '未知'}）。请在仓库根目录手动运行 pnpm install --frozen-lockfile 后重试。`)
+  }
+}
+
+function ensureElectronInstalled() {
+  let electronDir = findInstalledElectron()
+  if (!electronDir) {
+    // Moving the repository on Windows leaves pnpm's absolute junctions and
+    // .bin shims pointing at the old folder. Recreate them from the lockfile.
+    console.log('检测到依赖未安装或链接已失效（移动文件夹后常见），正在按锁文件重新安装依赖……')
+    runCommand('pnpm install --frozen-lockfile --config.confirmModulesPurge=false', '依赖重新安装')
+    electronDir = findInstalledElectron()
+    if (!electronDir) {
+      throw new Error('依赖已重新安装，但仍找不到项目内的 electron。请检查上方 pnpm 的输出。')
+    }
+  }
+  if (!existsSync(path.join(electronDir, 'dist', 'electron.exe'))) {
+    console.log('正在补全 Electron 运行时……')
+    const result = spawnSync(process.execPath, [path.join(electronDir, 'install.js')], {
+      cwd: electronDir, stdio: 'inherit', env: process.env
+    })
+    if (result.error) throw result.error
+    if (result.status !== 0 || !existsSync(path.join(electronDir, 'dist', 'electron.exe'))) {
+      throw new Error('Electron 运行时安装失败。请在仓库根目录运行 pnpm rebuild electron 后重试。')
+    }
+  }
+  return electronDir
+}
+
 function resolveRuntime() {
-  const electronPackage = require.resolve('electron/package.json')
+  const electronDir = ensureElectronInstalled()
+  const electronPackage = path.join(electronDir, 'package.json')
   const { version } = JSON.parse(readFileSync(electronPackage, 'utf8'))
-  const installed = path.join(path.dirname(electronPackage), 'dist')
+  const installed = path.join(electronDir, 'dist')
   const executable = path.join(installed, 'electron.exe')
   if (probe(executable, version)) return executable
 
