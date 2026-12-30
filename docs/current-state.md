@@ -2,19 +2,19 @@
 
 > 给接手的智能体／人：这是最新工作快照，保持一页，不写长历史。每次工作结束更新本文件；过程记录写到 `docs/agent-sessions.md`，更早的历史查 Git 和已有文档。
 
-最后核对：2026-12-30 19:15 +08:00
+最后核对：2026-12-30 19:32 +08:00
 
 ## 现在
 
 - 产品：inspace（原 SpeakHub），Windows Electron 应用，版本 **0.3.1**。
 - 仓库：分支 `main`；最新发布基线是 `1a39ffc`（Ship inspace 0.3.1 self-contained Windows trainer and fresh-install checks），其后有 2026-12-30 的图标改造和文档提交。当前 HEAD 以 `git log -1` 为准。
 - 发布：origin 已有 `v0.3.1` tag，公开的 GitHub Release 页面可访问；父 GitHub 仓库为 `redcloud-timing/inspace`。本机安装包是 `release/inspace-0.3.1-Setup.exe`（380,635,224 字节，2026-12-29 构建，仍是旧图标）。注意 `release/` 被 Git 忽略。
-- 活动任务：**无**。书籍逐句学习设计草案见 `docs/ebook-learning-design.md`，尚未实现；下一会话先确认是否开始 MVP 及语音方案，不要擅自升版、打包、push 或创建 Release。
+- 活动任务：**无**。书籍精读首版已在开发版实现，按用户选择使用现有 Edge 朗读。未升版、打包、push 或创建 Release。
 
 ## 最近完成
 
 - 2026-12-30：修复「音频分割尾词被截断」。根因：句子 `end` 取最后一个词的 forced-align／Whisper 词尾，不含尾音／收音衰减；播放范围 `trainerPlaybackRange` 的句尾补白又被 `min(0.18s, 与下一句间隔/2)` 封顶，句间无空隙时直接归零。修复：`resources/trainer/speech_segments.py` 新增 `extend_sentence_tails`，用 faster-whisper 自带的 Silero VAD 把仍处于语音区的句尾延到可闻语音结束处（最多 +0.8s、不越过下一句起点，VAD 失败保持原边界），新导入与重新对齐生效；`src/shared/trainer.ts` 的播放终点改为在存储 `end` 上固定加 0.3s，不再按下一句空隙折半或归零，旧材料也生效。公开 QA 253 句中 233 句句尾被延长（中位 +0.24s，最大 +0.8s），文本、词时间和起点均未变；旧播放范围下有 166 句切在 VAD 语音区内，新范围下 132 句到达该语音区终点，少数连续语音／漏字幕场景仍受上限和下一句起点约束。验证：Python `test_segments` 20 项、目标前端测试 22 项、全量 `pnpm test` 66 文件／440 项通过（4 项 gated 跳过），`pnpm lint`、`pnpm build` 退出 0。未触碰 `tmp/dev-profile`，未打包、升版或 push；详见 `docs/agent-sessions.md`。
-- 2026-12-30：细化 `docs/ebook-learning-design.md`（未实现）。现有文本切句在英文金额和缩写上可丢字。建议书籍按档案分章保存、按原段偏移切句，先做 Edge 单句播放与文字讨论，收藏不自动联网。已列同步录音、Azure、ElevenLabs、离线方案及试听标准，未实听或选定付费服务。
+- 2026-12-30：新增「书籍精读」，支持本地 EPUB 2/3、逐句精读／先听后看／连续朗读、分句修订、按档案恢复进度、查词收藏回跳、单句 ChatGPT 文字讨论与归档。复用 Edge TTS 和 500 MiB 缓存，修复同毫秒重播淘汰顺序。全量 68 文件 456 项通过、4 项按条件跳过，lint 与 build 通过。隔离 Electron 验证合成 EPUB、真实在线 Edge 播放、重启恢复及本地模拟聊天。未验证真实 ChatGPT 账号。
 - 2026-12-30：仓库搬到 `E:\inspace` 后修复开发启动失败（`Cannot find module 'electron/package.json'`）。根因是 Windows 上 pnpm 的 `node_modules` junction 与 `.bin` shim 记录了绝对路径，搬家后全部指向旧目录；已按锁文件用本机 store 重装并补装 Electron 运行时（`dist\electron.exe`），未改依赖清单或锁文件。`scripts/start-dev.mjs` 现会在项目内 Electron 缺失／失效时自动执行 `pnpm install --frozen-lockfile`，在 `dist\electron.exe` 缺失时自动补跑 `install.js`；`.cmd` 与 `.mjs` 均不依赖当前目录，可从任意目录或快捷方式调用 `E:\inspace\start-dev.cmd`。验证：在模拟搬家的带空格路径副本中自愈成功；在仓库外目录 `--check` 返回 0；隔离 profile 真实启动（构建、Vite 服务、Electron 窗口响应）通过并清理；`pnpm lint`、`pnpm build` 通过。
 - 2026-12-30：新增可双击的开发版启动器。仓库根 `start-dev.cmd` 调用 `scripts/start-dev.mjs`（纯 ASCII + CRLF，检查 Node.js／pnpm，失败时暂停提示）；父目录 `start-dev.cmd` 已改为转调仓库根入口；仅脚本与文档修改。已用 `--check` 验证两处入口，并以隔离 profile 经启动器完成一次真实开发构建与 Electron 启动验证（进程与临时数据已清理，未触碰 `tmp/dev-profile`）。
 - 2026-12-30：集成 Open Learner Dict 离线英汉双解词典（上游 v1.2.0，CC BY-SA 4.0）。主进程新增惰性只读 SQLite 查询层、MDD 音频读取器和独立资源管理器；文字 SQLite、单词音频 MDD、例句 MDD 分别在 `userData/dictionary/assets/` 下管理，可独立导入/移除、热切换且不触碰学习档案。字幕、视频训练、AI 对话与生词复习接入统一词典浮层，支持英/美音、双语切换、词内跳查与返回、选区查短语、收藏携带原语境；设置页新增本地词典管理。详见 `docs/code-map.md` 的本地词典章节。
@@ -30,7 +30,7 @@
 - 业务代码与入口：`src/`、`resources/`、`package.json`。
 - 架构、调用链、修复历史和验证入口：`docs/code-map.md`（具体任务先读相关章节）。
 - 视频训练／打包相关：`docs/video-trainer.md`、根目录 `agent.md`（打包、升版、发布前必读）。
-- 书籍逐句学习设计：`docs/ebook-learning-design.md`（EPUB 导入、章段句模型、独立书籍存储、AI 有界上下文、TTS provider 抽象与语音质量建议）。
+- 书籍精读：`docs/ebook-learning-design.md` 顶部为当前用法。正文和进度在当前档案的 `inspace-books-v1/`，不随迁移包导出。书籍卡片携带原句和来源。
 - 本地词典：`src/shared/dictionary.ts`、`src/main/open-learner-dictionary.ts`、`src/main/mdd-reader.ts`、`src/main/dictionary-manager.ts`、`src/renderer/DictionaryPopover.tsx`、`src/renderer/DictionarySettings.tsx`、`src/renderer/dictionary.css`；测试数据与下载件在 `tmp/old-dict/`（忽略）。
 - 本地开发启动：双击仓库根 `E:\inspace\start-dev.cmd`（可从任意工作目录调用或建快捷方式；父目录 `../start-dev.cmd` 也已改为转调它），内部调用 `scripts/start-dev.mjs`（本机 Node.js v24.15.0 与 pnpm 10.34.7）；依赖失效或 Electron 运行时缺失时会自动按锁文件重装／补装。命令行的 `--check` 只检查／准备运行时，`--profile <目录>` 使用隔离数据目录，默认 `tmp/dev-profile`。详见 `docs/dev-startup.md`。
 - 真实开发数据：`tmp/dev-profile`，包含登录信息、设置和学习档案；**不要删除、重置、提交或拿来做自动验收**。自动检查请用隔离的临时 profile。
