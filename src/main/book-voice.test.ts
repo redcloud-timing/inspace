@@ -17,6 +17,14 @@ function setup() {
 }
 
 describe('book voice', () => {
+  it('publishes a new revision whenever a pending opening is cancelled', async () => {
+    const { voice, pause } = setup()
+    const before = voice.revision
+    await voice.pause()
+    expect(voice.revision).toBe(before + 1)
+    expect(pause).toHaveBeenCalledOnce()
+  })
+
   it('sends the local paragraph window once, then only missing sentences and the latest focus across jumps', async () => {
     const { voice, send, pause, unmute } = setup()
     await voice.resume(location(2))

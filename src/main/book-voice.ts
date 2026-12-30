@@ -48,6 +48,7 @@ export class BookVoice {
   constructor(readonly bookId: string, private controls: VoiceControls) {}
 
   get busy() { return !!this.opening }
+  get revision() { return this.generation }
 
   private async sync({ at, data, i }: Location) {
     const number = (n: number) => (at.chapter + 1) + '-' + (n + 1)

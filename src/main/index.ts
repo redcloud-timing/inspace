@@ -26,7 +26,8 @@ import { ChatGPTAdapter, type SourceAdapter } from './chatgpt-adapter'
 import { ChatGPTAutomation } from './chatgpt-automation'
 import { placeChatGPTView } from './chatgpt-view-host'
 import { clearSavedChatGptBrowserLogin, importChatGptLoginFromBrowser } from './chatgpt-browser-login'
-import { ChatGPTMarkerStore, isStableChatGPTConversationUrl } from './chatgpt-marker'
+import { ChatGPTMarkerStore } from './chatgpt-marker'
+import { BookConversationBinding } from './book-conversation'
 import { clearConnectionCaches, chromeCompatibleUserAgent, connectionDiagnosticOrigin, connectionLoginCookieUrl, isAllowedConnectionUrl, isCurrentConnectionPage, loadConnectionUrl, reloadConnectionPage, shouldReportConnectionLoadFailure } from './connection-navigation'
 import { LearningService } from './learning-service'
 import { DictionaryManager } from './dictionary-manager'
@@ -101,7 +102,7 @@ let archiveDirectory: string
 let books: BookStore
 let importingBook = false
 let startingBookVoice: AbortSignal | undefined
-let bookSession: { id: string; opening?: string; voice?: BookVoice; conversation?: string } | undefined
+let bookSession: { id: string; opening?: string; voice?: BookVoice; conversation?: BookConversationBinding } | undefined
 let transferBusy = false
 const learningTransfer = new LearningTransfer()
 let audioNotebook: LearningNotebook | undefined
@@ -190,7 +191,7 @@ function createBookVoice(bookId: string): BookVoice {
     available: () => {
       if (bookSession?.voice !== voice || practiceController.lifecycle !== 'active' || connection.pageVisible || !chatHostView) return false
       const url = chatHostView.webContents.getURL().split(/[?#]/)[0]
-      return !!bookSession.conversation && bookSession.conversation === url
+      return !!bookSession.conversation?.url && bookSession.conversation.url === url
     },
     pause: async () => {
       chatHostView?.webContents.setAudioMuted(true)
@@ -422,15 +423,32 @@ async function prepareWebPractice(topic: string, level: string | undefined, stre
   announceAutomation({ phase: 'filling-prompt', message: '正在等待 ChatGPT 输入框并发送提示词。' })
   const profile = parsePracticeProfile({ topic, level, correctionStrength: strength, source: 'chatgpt-web', mode, focus, prompt, trainerContext })
   const session = beginSession(profile)
-  bookSession = bookOpening instanceof BookVoice ? { id: session.id, voice: bookOpening } :
+  bookSession = bookOpening instanceof BookVoice ? {
+    id: session.id,
+    voice: bookOpening,
+    conversation: new BookConversationBinding(
+      () => automation.captureConversationUrl(),
+      () => chatHostView?.webContents.getURL() ?? '',
+    ),
+  } :
     bookOpening ? { id: session.id, opening: bookOpening } : undefined
   beginWebAdapter()
   const captureChat = async () => {
+    const binding = bookSession?.voice && bookSession.id === session.id ? bookSession.conversation : undefined
+    if (binding) {
+      const url = await binding.wait()
+      if (signal.aborted || activeSession?.id !== session.id) return
+      if (!url) return '未能记录本次对话地址，但仍可继续练习。'
+      chatMarker.write(url)
+      void automation.captureConversationTitle(url).then(title => {
+        if (title) chatMarker.setTitle(url, title)
+      }).catch(() => undefined)
+      return undefined
+    }
     const capture = await automation.captureConversationUrl()
     if (signal.aborted || activeSession?.id !== session.id) return
     if (capture.ok && capture.conversationUrl) {
       const url = capture.conversationUrl
-      if (bookSession?.voice) bookSession.conversation ??= url.split(/[?#]/)[0]
       chatMarker.write(url)
       void automation.captureConversationTitle(url).then(title => {
         if (title) chatMarker.setTitle(url, title)
@@ -455,8 +473,7 @@ async function prepareWebPractice(topic: string, level: string | undefined, stre
       return { session, voiceStarted: false, source: 'chatgpt-web' as const, mode, warning }
     }
     if (bookOpening instanceof BookVoice) {
-      const url = chatHostView?.webContents.getURL()
-      if (bookSession && url && isStableChatGPTConversationUrl(url)) bookSession.conversation = url.split(/[?#]/)[0]
+      bookSession?.conversation?.sync()
       // A new web document installs a fresh gate. Require its acknowledgement
       // before the first voice click can create a microphone stream.
       await bookOpening.pause()
@@ -464,10 +481,7 @@ async function prepareWebPractice(topic: string, level: string | undefined, stre
     }
     const voice = await automation.waitForReplyAndStartVoice({ allowWithoutReply: Boolean(trainerContext), startupPrompt }).catch((error) => ({ ok: false, message: error instanceof Error ? error.message : 'ChatGPT 语音未能启动，请打开连接页检查。' }))
     assertPracticeStartActive(signal)
-    if (bookSession?.voice && !bookSession.conversation) {
-      const url = chatHostView?.webContents.getURL()
-      if (url && isStableChatGPTConversationUrl(url)) bookSession.conversation = url.split(/[?#]/)[0]
-    }
+    if (bookSession?.voice) bookSession.conversation?.sync()
     if (!voice.ok) { setConnection({ pageVisible: true }); void automation.describeVoicePage().then(details => diagnostics?.write('voice-startup-unconfirmed', details)).catch(() => undefined); announceAutomation({ phase: 'failed', message: voice.message, recoverable: true }); return { session, voiceStarted: false, source: 'chatgpt-web' as const, mode, warning: voice.message } }
     setConnection({ pageVisible: false })
     void captureChat().catch(() => undefined)
@@ -778,9 +792,16 @@ function installIpc(): void {
     if (!bookSession?.voice || bookSession.id !== id || activeSession?.id !== id) throw new Error('书籍语音讨论已结束。')
     return bookSession.voice
   }
-  handle('books:talk', (_event, id, at) => {
+  handle('books:talk', async (_event, id, at) => {
     const voice = currentVoice(id)
-    if (!bookSession?.conversation) throw new Error('尚未确认 ChatGPT 对话地址，麦克风保持静音。请稍后重试。')
+    const revision = voice.revision
+    const binding = bookSession?.conversation
+    const sessionId = activeSession?.id
+    if (!binding) throw new Error('尚未确认 ChatGPT 对话地址，麦克风保持静音。请稍后重试。')
+    const conversation = binding.url ?? await binding.wait()
+    if (activeSession?.id !== sessionId || bookSession?.voice !== voice || bookSession.conversation !== binding) throw new Error('书籍语音讨论已结束。')
+    if (voice.revision !== revision) throw new Error('开麦已取消，请回到原书和原对话重试。')
+    if (!conversation) throw new Error('尚未确认 ChatGPT 对话地址，麦克风保持静音。请稍后重试。')
     return voice.resume(books.resolve(at))
   })
   handle('books:mute', (_event, id) => currentVoice(id).pause())

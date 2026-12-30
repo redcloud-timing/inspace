@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-30 23:44 +08:00 | DSH（DeepSeek Harness） | 修复书籍精读语音对话地址确认
+
+- 目标／验收标准：解决书籍精读开启语音时弹出“尚未确认 ChatGPT 对话地址，麦克风保持静音。请稍后重试。”，不写入临时会话地址、不复用旧对话、不在取消后自动开麦；不操作真实账号或 `tmp/dev-profile`，不升版、打包或 push。
+- 完成：根因是 `books:talk` 同步要求已缓存的稳定对话地址，而后台只在语音启动后做一次捕获；语音刚启动、地址确认尚未完成时点击直接报错，捕获超时或异常后也没有可共享的重试。新增 `src/main/book-conversation.ts` 的 `BookConversationBinding`：按需启动并合并并发捕获，仅接受去掉查询串/片段后仍为稳定 `/c/<id>` 的地址，首次成功后固定该会话地址，超时或异常不缓存失败，下一次点击可重试；等待时若会话结束、绑定替换或 `BookVoice.revision` 变化（等待期间被静音/取消）则不开麦。`src/main/index.ts` 的 `prepareWebPractice`、`captureChat`、`books:talk`、`available` 改用该绑定；`src/main/book-voice.ts` 暴露 `revision`。新增 `book-conversation.test.ts` 6 个用例并在 `book-voice.test.ts` 增加取消后 revision 递增用例；同步 `docs/code-map.md`。
+- 验证（命令和日志）：定向 `pnpm exec vitest run src/main/book-conversation.test.ts src/main/book-voice.test.ts src/main/chatgpt-marker.test.ts src/renderer/BookReader.test.tsx --maxWorkers=2` 4 文件／23 项通过；`pnpm test --maxWorkers=2` 72 文件／478 项通过、4 项 gated 跳过；`pnpm lint` 与 `pnpm build` 通过（均在当前工作区终端执行）。
+- 提交：本条目所在的本地提交（未 push、未打包、未升版）。
+- 未完成／下一步：真实 ChatGPT 账号下从发送开场到稳定 `/c/<id>` 的时序仍受网络与页面影响，尚未人工验收；自动测试覆盖共享等待、失败重试、稳定地址约束和取消校验，不证明真实页面选择器或服务端时序。建议用户实跑一次书籍语音，首次提示“正在确认对话地址”时保持等待，确认麦克风是否正常开麦。
+- 注意／线索：外部公开材料显示 ChatGPT 发送后可能短暂经过临时 URL 再变为稳定会话地址，因此保留稳定地址校验，不将临时地址写入记录；捕获仍受既有超时上限约束，用户取消后最多等待该捕获结束但不会自动开麦。未触碰 `tmp/dev-profile`、登录信息或学习档案。
+
 ## 2026-12-30 23:21 +08:00 | DSH（DeepSeek Harness） | 修复复盘阻塞下一场练习
 
 - 目标／验收标准：完成一场学习后，上一场复盘还在生成时也能立即开始下一场，不再出现“请等待上一场复盘完成。”；保留复盘归档、失败重试和数据操作保护，不操作真实账号或 `tmp/dev-profile`。
