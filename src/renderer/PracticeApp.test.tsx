@@ -136,6 +136,20 @@ describe('simplified practice entry', () => {
     expect(start).toHaveBeenCalledExactlyOnceWith(defaultPracticePreferences)
     expect(container.textContent).toContain('结束并复盘')
   })
+  it('starts the next practice immediately while the previous review runs in the background', async () => {
+    window.speaksub.endPractice = vi.fn(async () => ({
+      session: { id: 's1', topic: 'daily', mode: 'voice' },
+      reviewPending: true
+    })) as unknown as SpeakSubApi['endPractice']
+    await render()
+    await act(async () => button('随便聊聊').click())
+    await act(async () => button('结束并复盘').click())
+    expect(container.textContent).toContain('复盘正在后台生成，不影响开始下一场')
+    start.mockClear()
+    await act(async () => button('随便聊聊').click())
+    expect(start).toHaveBeenCalledOnce()
+    expect(container.querySelector('[role="alert"]')?.textContent ?? '').not.toContain('请等待上一场复盘完成')
+  })
   it('opens login instead of starting when disconnected', async () => {
     ready = false; await render()
     await act(async () => button('来场小辩论').click())

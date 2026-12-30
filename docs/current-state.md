@@ -2,7 +2,7 @@
 
 > 给接手的智能体／人：这是最新工作快照，保持一页，不写长历史。每次工作结束更新本文件；过程记录写到 `docs/agent-sessions.md`，更早的历史查 Git 和已有文档。
 
-最后核对：2026-12-30 23:00 +08:00
+最后核对：2026-12-30 23:21 +08:00
 
 ## 现在
 
@@ -13,6 +13,7 @@
 
 ## 最近完成
 
+- 2026-12-30：修复“请等待上一场复盘完成。”阻塞下一场。根因：上一场自动复盘占用共享 ChatGPT 网页视图 `chatHostView`，主进程 `reviewBusy` 拒绝 `practice:start`、书籍讨论/语音和视频陪练，渲染层在 `reviewPending` 时再次拦截开始。修复：新增 `ReviewQueue`（不同会话串行、同会话去重、失败不堵塞后续）与独立隐藏复盘窗口 `chatgpt-review-window.ts`（共享已登录 partition、静音、禁止新窗口与非白名单导航）；`generateArchivedReview` 走队列并移除练习/书籍/陪练的复盘阻塞；账号登录/缓存变更、切换档案、数据清除和迁移仍在复盘运行期间等待。渲染层允许立即开始下一场并提示复盘在后台生成，上一场结果仍通过 `practice:reviewed` 更新，失败可在学习页重试。验证：定向 5 文件 22 项、全量 `pnpm test --maxWorkers=2` 71 文件／471 项通过（4 项 gated 跳过）、`pnpm lint`、`pnpm build` 通过。未操作 `tmp/dev-profile`，未升版、打包或 push。
 - 2026-12-30：修复视频和本地音频导入等长时间训练请求的 `TypeError: fetch failed`。根因：`TrainerRuntime` 用 Node undici `fetch` 请求本地 Python 服务，未配置 dispatcher 时默认 5 分钟无响应头／响应体超时会在长提取与转写（显式超时 30 分钟）中途断开请求，底层为 `UND_ERR_HEADERS_TIMEOUT`。修复：`src/main/trainer-runtime.ts` 使用独立 undici `Agent`（`headersTimeout: 0`、`bodyTimeout: 0`），仍由每次请求的 `AbortSignal.timeout` 控制总超时并避开环境代理，停止、退出和启动失败时回收连接池；新增直接依赖 `undici@6.27.0` 与回归测试。验证：目标测试 28 项、全量 `pnpm test --maxWorkers=2` 69 文件／466 项通过（4 项 gated 跳过）、`pnpm lint`、`pnpm build` 通过；Electron 38.8.6 运行时验证显式超时生效且 0 值不再触发 headers timeout。未操作 `tmp/dev-profile`，未打包或升版。
 - 2026-12-30：修复「音频分割尾词被截断」。根因：句子 `end` 取最后一个词的 forced-align／Whisper 词尾，不含尾音／收音衰减；播放范围 `trainerPlaybackRange` 的句尾补白又被 `min(0.18s, 与下一句间隔/2)` 封顶，句间无空隙时直接归零。修复：`resources/trainer/speech_segments.py` 新增 `extend_sentence_tails`，用 faster-whisper 自带的 Silero VAD 把仍处于语音区的句尾延到可闻语音结束处（最多 +0.8s、不越过下一句起点，VAD 失败保持原边界），新导入与重新对齐生效；`src/shared/trainer.ts` 的播放终点改为在存储 `end` 上固定加 0.3s，不再按下一句空隙折半或归零，旧材料也生效。公开 QA 253 句中 233 句句尾被延长（中位 +0.24s，最大 +0.8s），文本、词时间和起点均未变；旧播放范围下有 166 句切在 VAD 语音区内，新范围下 132 句到达该语音区终点，少数连续语音／漏字幕场景仍受上限和下一句起点约束。验证：Python `test_segments` 20 项、目标前端测试 22 项、全量 `pnpm test` 66 文件／440 项通过（4 项 gated 跳过），`pnpm lint`、`pnpm build` 退出 0。未触碰 `tmp/dev-profile`，未打包、升版或 push；详见 `docs/agent-sessions.md`。
 - 2026-12-30：EPUB 2/3 书架、分句修订、进度、盲听、连播、收藏回跳和文字讨论保留。新增自然段和语音陪读见 `3607377`、`7a80a35`。全量 69 文件 465 项通过、4 项按条件跳过，lint 与 build 通过。隔离 Electron 复验真实 Edge 预取及断网模拟下缓存播放、本地模拟语音页同一会话和克隆麦克风门控。未使用真实账号，未打包。

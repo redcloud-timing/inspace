@@ -7,7 +7,7 @@ import { mergeTranscriptEvent } from '../shared/transcript'
 import { userFacingError } from '../shared/user-facing-error'
 import { CompanionVoiceIcon } from './CompanionVoiceIcon'
 
-export function TrainerCompanionPanel({ material, blocked, reviewPending = false, onBusy, onCollapsed }: { material: TrainerMaterial; blocked: boolean; reviewPending?: boolean; onBusy: (busy: boolean) => void; onCollapsed?: (collapsed: boolean) => void }) {
+export function TrainerCompanionPanel({ material, blocked, onBusy, onCollapsed }: { material: TrainerMaterial; blocked: boolean; onBusy: (busy: boolean) => void; onCollapsed?: (collapsed: boolean) => void }) {
   const api = window.speaksub.companion
   const [state, setState] = useState<CompanionState>(), [events, setEvents] = useState<TranscriptEvent[]>([])
   const [lifecycle, setLifecycle] = useState<PracticeLifecycle>('idle'), [error, setError] = useState(''), [pending, setPending] = useState(false)
@@ -50,10 +50,10 @@ export function TrainerCompanionPanel({ material, blocked, reviewPending = false
     followLatest.current = true; setEvents([]); setState(await api.start({ materialId: material.id, sentenceId: sentence.id, mode: material.progress.mode })); setCollapsed(false)
   })
   useEffect(() => {
-    if (!ready || !waitingForLogin || !pendingStart.current || blocked || reviewPending) return
+    if (!ready || !waitingForLogin || !pendingStart.current || blocked) return
     const request = pendingStart.current; pendingStart.current = undefined; setWaitingForLogin(false)
     void act(async () => { followLatest.current = true; setEvents([]); setState(await api.start(request)); setCollapsed(false) })
-  }, [ready, waitingForLogin, blocked, reviewPending])
+  }, [ready, waitingForLogin, blocked])
   const update = () => act(async () => { if (active) setState(await api.context({ sessionId: active.sessionId, materialId: material.id, sentenceId: sentence.id })) })
   const changed = active && active.source.sentenceId !== sentence.id && active.source.mode !== 'flow'
   const mode = active?.source.mode ?? material.progress.mode
@@ -67,7 +67,7 @@ export function TrainerCompanionPanel({ material, blocked, reviewPending = false
     {!collapsed && <>
       <div className={`vt-companion-voice${active?.paused ? ' needs-resume' : ''}`}>
         {active && <p role="status">{busy ? lifecycle === 'ending' ? '正在保存…' : '正在准备或切换…' : active.paused ? '聊天已暂停 · 麦克风已关闭' : '语音聊天中 · 麦克风已开启'}</p>}
-        <button className="sh-primary vt-companion-action" disabled={busy || blocked || !api || (!active && (reviewPending || Boolean(state && !owned) || otherSession))} onClick={() => active ? void act(async () => setState(active.paused ? await api.resume() : await api.pause())) : void start()}><CompanionVoiceIcon kind={!active || active.paused ? 'microphone' : 'pause'}/><span>{active ? active.paused ? active.warning ? '重试开启语音' : '继续语音聊天' : '暂停语音聊天' : busy ? '正在开启陪练…' : ready ? '开启语音陪练' : '连接 ChatGPT，开始陪练'}</span><CompanionVoiceIcon kind="arrow"/></button>
+        <button className="sh-primary vt-companion-action" disabled={busy || blocked || !api || (!active && (Boolean(state && !owned) || otherSession))} onClick={() => active ? void act(async () => setState(active.paused ? await api.resume() : await api.pause())) : void start()}><CompanionVoiceIcon kind={!active || active.paused ? 'microphone' : 'pause'}/><span>{active ? active.paused ? active.warning ? '重试开启语音' : '继续语音聊天' : '暂停语音聊天' : busy ? '正在开启陪练…' : ready ? '开启语音陪练' : '连接 ChatGPT，开始陪练'}</span><CompanionVoiceIcon kind="arrow"/></button>
       </div>
       <section className="vt-companion-context"><div className="vt-companion-source"><small>{active ? mode === 'flow' ? '正在聊 · 整篇材料' : `AI 当前聚焦：第 ${active.source.index + 1} 句` : mode === 'flow' ? '将提供整篇材料' : '一次提供全文，切句时同步进度'}</small>{active && mode !== 'flow' && <button className="sh-link" disabled={busy || blocked || !changed} onClick={() => void update()}>聊当前句 →</button>}</div><small className="vt-companion-next">本地学到：第 {material.progress.index + 1} 句{active && ` · ${coverageLabel}`}</small>{mode === 'blind' ? <p>原文暂时收起，按需要获取提示。</p> : <details key={`${active?.source.sentenceId ?? sentence.id}:${mode}`}><summary>{mode === 'flow' ? material.title : (active?.source.quote ?? sentence.text).split('\n')[0]}</summary><p>{mode === 'flow' ? material.title : active?.source.quote ?? sentence.text}</p></details>}{changed && <small className="vt-companion-next">当前句尚未同步，可点“聊当前句”重试。</small>}{active?.warning && <small role="status" className="vt-companion-next">{active.warning}</small>}</section>
       {!active ? <div className="vt-companion-welcome"><h3>把表达，聊成自己的话。</h3><p>{(state && !owned) || otherSession ? '另一场 AI 对话正在进行，请先结束原讨论。' : '围绕这份材料聊观点、聊生活，也可以随时问一句。'}</p></div>

@@ -32,7 +32,7 @@ function clockTime(seconds: number) {
   return parts.join(':')
 }
 
-export function VideoTrainer({ initial, onLearning, reviewPending = false }: { initial?: { materialId: string; sentenceId?: string }; onLearning: () => void; reviewPending?: boolean }) {
+export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: string; sentenceId?: string }; onLearning: () => void }) {
   const api = window.speaksub.trainer
   const [library, setLibrary] = useState<TrainerMaterial[]>([]), [material, setMaterial] = useState<TrainerMaterial>()
   const [health, setHealth] = useState<TrainerHealth>(), [voices, setVoices] = useState<Record<string, Array<{ id: string; label: string }>>>({})
@@ -452,6 +452,6 @@ export function VideoTrainer({ initial, onLearning, reviewPending = false }: { i
       </section></div>
     </>}
     {!material && advancedSettings}
-    </div>{material && <TrainerCompanionPanel material={material} blocked={!!busy} reviewPending={reviewPending} onBusy={setCompanionBusy} onCollapsed={setCompanionCollapsed}/>}</div>
+    </div>{material && <TrainerCompanionPanel material={material} blocked={!!busy} onBusy={setCompanionBusy} onCollapsed={setCompanionCollapsed}/>}</div>
   </section>
 }

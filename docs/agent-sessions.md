@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-30 23:21 +08:00 | DSH（DeepSeek Harness） | 修复复盘阻塞下一场练习
+
+- 目标／验收标准：完成一场学习后，上一场复盘还在生成时也能立即开始下一场，不再出现“请等待上一场复盘完成。”；保留复盘归档、失败重试和数据操作保护，不操作真实账号或 `tmp/dev-profile`。
+- 完成：根因是自动复盘占用共享 ChatGPT 网页视图 `chatHostView`，`src/main/index.ts` 的 `reviewBusy` 拒绝 `practice:start`、书籍讨论/语音和视频陪练，`PracticeApp.tsx` 在 `reviewPending` 时也拦截再次开始。新增 `ReviewQueue`：按启动顺序串行不同会话、同会话并发请求复用同一个 Promise、单个失败不堵塞队列。新增 `chatgpt-review-window.ts`：每次复盘创建独立隐藏、静音 BrowserWindow，复用 `WEB_PRACTICE_PARTITION` 登录状态，禁止新窗口和非白名单导航，结束/退出时销毁。`askWebReview` 改走该窗口，`generateArchivedReview` 走队列并保留退出保护；移除练习、书籍和视频陪练的复盘阻塞，但迁移、切换档案、账号/缓存重置、清除数据仍等待复盘队列空闲。`PracticeApp` 去掉两处 `reviewPending` 开始拦截并改提示为后台生成；`VideoTrainer`、`TrainerCompanionPanel` 去掉不再需要的 `reviewPending` prop。新增 `review-queue.test.ts`、`chatgpt-review-window.test.ts`，扩展 `PracticeApp.test.tsx` 覆盖复盘进行中可再次开始，并同步 `docs/code-map.md`。
+- 验证（命令和日志）：`pnpm exec vitest run src/main/review-queue.test.ts src/main/chatgpt-review-window.test.ts src/renderer/PracticeApp.test.tsx src/main/web-review.test.ts src/main/study-chatgpt.test.ts` 5 文件／22 项通过；`pnpm test --maxWorkers=2` 71 文件／471 项通过、4 项 gated 跳过；`pnpm lint` 通过；`pnpm build` 通过（均在当前工作区终端执行）。
+- 提交：本条目所在的本地提交（未 push、未打包、未升版）。
+- 未完成／下一步：真实 ChatGPT 账号下“后台独立窗口复盘与新练习共享登录态并发运行”的联网链路尚未人工验收；自动测试只覆盖队列、窗口生命周期和渲染层放行，不证明真实网页选择器或服务端并行会话行为。建议用户实跑一场并结束，立即开始下一场，观察上一场复盘最终落到学习页。
+- 注意／线索：复盘窗口与练习视图共用 partition 但各自独立渲染进程/页面；复盘失败保持原有“对话已保存，可在学习页重试”语义。未触碰 `tmp/dev-profile`、登录信息或学习档案。
+
 ## 2026-12-30 23:00 +08:00 | DSH（DeepSeek Harness） | 修复长训练请求 TypeError: fetch failed
 
 - 目标／验收标准：定位并修复长视频导入等训练请求报 `TypeError: fetch failed` 的问题，保留现有显式超时和取消语义，不操作真实档案、不升版、不打包、不 push。

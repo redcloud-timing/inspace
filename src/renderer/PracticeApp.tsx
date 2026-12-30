@@ -114,7 +114,6 @@ export function App() {
   }, [preferences, loaded, transferring])
   const start = async (activity: PracticePreferences['activity'], cards?: CardPracticeRequest) => {
     if (actionPending.current || locked || !loaded) return
-    if (result?.reviewPending) { setError('ChatGPT 正在生成上一场复盘，完成后可以开始新的 AI 对话。'); return }
     if (cards) setPendingCards(cards)
     if (!connection.ready) { await run(async () => setConnection(await window.speaksub.showConnectionPage())); return }
     if (!cards && activity === 'custom' && !preferences.content.trim()) { setError('写下想聊的内容，或粘贴一段材料，就可以开始。'); return }
@@ -126,7 +125,6 @@ export function App() {
   }
   const startBook = async (at: BookPosition, question?: string, context = false) => {
     if (actionPending.current || locked) throw new Error('请先结束当前对话。')
-    if (result?.reviewPending) throw new Error('请等待上一场复盘完成。')
     actionPending.current = true
     setLifecycle('starting')
     setEvents([])
@@ -196,7 +194,7 @@ export function App() {
       </nav><div className="sh-connection-card"><span className={`sh-dot ${connection.ready ? 'ready' : ''}`}/><strong>ChatGPT 网页</strong><small>{connection.ready ? '已连接，随时可以开口' : '连接后开始第一次练习'}</small><button disabled={busy} onClick={() => void run(async () => setConnection(await window.speaksub.showConnectionPage()))}>{connection.ready ? '打开网页 ↗' : '连接 ChatGPT →'}</button></div><footer>留一点时间，给自己的表达。</footer></aside>
       <main className={`sh-content${tab === 'trainer' ? ' sh-trainer-content' : tab === 'books' ? ' sh-book-content' : ''}`}>
         {error && <div className="sh-error" role="alert">{error}<button aria-label="关闭提示" onClick={() => setError('')}>×</button></div>}
-        {result?.reviewPending && <p className="sh-muted" role="status">对话已保存，ChatGPT 正在后台生成复盘。</p>}
+        {result?.reviewPending && <p className="sh-muted" role="status">对话已保存，复盘正在后台生成，不影响开始下一场。</p>}
         {tab === 'practice' && <>
           <header className="sh-page-heading"><div><span className="sh-eyebrow">每日英语练习</span><h1>{session ? '慢慢说，我在听。' : '今天，从一句话开始。'}</h1><p>{session ? '留意让你想收藏的表达，也允许自己停顿。' : '轻松聊几句，或者带着你感兴趣的内容来。'}</p></div><div className="sh-mode" role="group" aria-label="交流方式"><button disabled={locked} aria-pressed={preferences.mode === 'voice'} onClick={() => setPreferences(p => ({ ...p, mode: 'voice' }))}>语音</button><button disabled={locked} aria-pressed={preferences.mode === 'text'} onClick={() => setPreferences(p => ({ ...p, mode: 'text' }))}>文字</button></div></header>
           {!session && lifecycle !== 'starting' && <>
@@ -213,7 +211,7 @@ export function App() {
           {result && !session && <section className="sh-result"><strong>这次开口，已经留下记录。</strong><p>{result.review?.summary ?? '完整对话与收藏已保存，可以到学习页继续回顾。'}</p><button className="sh-link" onClick={() => setTab('learning')}>去学习页看看 →</button></section>}
           <p className="sh-bottom-note">不需要说得完美。愿意开口，就是今天的进步。</p>
         </>}
-        {tab === 'trainer' && <VideoTrainer initial={trainerInitial} reviewPending={result?.reviewPending} onLearning={() => setTab('learning')}/>}
+        {tab === 'trainer' && <VideoTrainer initial={trainerInitial} onLearning={() => setTab('learning')}/>}
         {tab === 'books' && <BookReader initial={bookInitial} hidden={connection.pageVisible} chat={{ session, events, ready: connection.ready, busy, microphone, start: startBook, startVoice: at => startBook(at), end }}/>}
         {tab === 'learning' && <LearningCenter onOpenBook={source => { setBookInitial(source); setTab('books') }} pendingReviewId={result?.reviewPending ? result.session.id : undefined} onStudySettings={() => setTab('settings')} onPracticeCards={practiceCards} onOpenMaterial={(materialId, sentenceId) => { setTrainerInitial({ materialId, sentenceId }); setTab('trainer') }}/>}
         {tab === 'methods' && <MethodologyLibrary/>}

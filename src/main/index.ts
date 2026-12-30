@@ -12,6 +12,8 @@ import { MethodologyStore } from './methodology-store'
 import { StudySelectorSettings } from './study-selector-settings'
 import { StudySelector, requestDeepSeekSelection } from './study-selector'
 import { requestChatGPTSelection } from './study-chatgpt'
+import { closeChatGPTReviewWindows, requestChatGPTReview } from './chatgpt-review-window'
+import { ReviewQueue } from './review-queue'
 import { saveSelectorSettingsSchema, selectorStats, studyActionSchema } from '../shared/study-selector'
 import { methodAnnotationSchema, methodUrlSchema, saveMethodSchema } from '../shared/methodology'
 import { app, BaseWindow, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, net, safeStorage, screen, session, shell, WebContentsView, type OpenDialogOptions } from 'electron'
@@ -42,7 +44,6 @@ import { endPracticeWithSubtitles, startPracticeWithSubtitles } from './practice
 import { buildPracticePrompt, parsePracticeProfile } from './practice-profile'
 import { practicePreferencesSchema } from '../shared/practice-options'
 import { buildPracticeStartPrompt } from '../shared/practice-start-prompt'
-import { requestWebReview, reviewPage } from './web-review'
 import { DiagnosticLog } from './diagnostic-log'
 import { fitSubtitleBounds, resizeBounds, subtitleBounds, subtitleHeight, subtitleMinimumHeight, type ResizeDirection } from './window-layout'
 import { UpdateService } from './update-service'
@@ -84,7 +85,8 @@ let wallpapers: SubtitleWallpaperStore
 const mediaStops = new Map<string, { resolve: () => void; reject: (error: Error) => void }>()
 const microphoneRequests = new Map<string, { resolve: () => void; reject: (error: Error) => void }>()
 let updateService: UpdateService
-let reviewBusy = false
+const reviewQueue = new ReviewQueue()
+let reviewShutdown = false
 let subtitle: SubtitlePreferences = defaultSubtitlePreferences
 let connection: ConnectionState = { ready: false, pageVisible: true, activeProvider: 'chatgpt-web', providers: { 'chatgpt-web': false } }
 let automationStatus: AutomationStatus = { phase: 'idle', message: 'Ready to practice.' }
@@ -128,7 +130,7 @@ function syncStudyCards(): void {
 const transferContext = () => ({ store, trainer: trainerStore, archiveDirectory, mediaDirectory: join(app.getPath('userData'), 'trainer', 'media'), preferences: appSettings.practicePreferences(), version: app.getVersion() })
 async function transferAction<T>(event: Electron.IpcMainInvokeEvent, action: () => Promise<T>): Promise<T> {
   if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('数据迁移只能由主窗口发起。')
-  if (importingBook || transferBusy || activeSession || reviewBusy || trainerService.isBusy || ['starting', 'ending'].includes(practiceController.lifecycle)) throw new Error('请先结束当前练习或训练处理，再迁移数据。')
+  if (importingBook || transferBusy || activeSession || reviewQueue.busy || trainerService.isBusy || ['starting', 'ending'].includes(practiceController.lifecycle)) throw new Error('请先结束当前练习或训练处理，再迁移数据。')
   transferBusy = true
   try { return await action() } finally { transferBusy = false }
 }
@@ -328,7 +330,7 @@ function createMainWindow(): void {
   mainWindow.removeMenu(); mainWindow.loadURL(rendererUrl('index.html'))
   mainWindow.on('move', () => { studioBounds = mainWindow!.getBounds() })
   mainWindow.on('resize', () => { studioBounds = mainWindow!.getBounds(); layoutChatHostView() })
-  mainWindow.on('restore', applyWindowMode); mainWindow.on('closed', () => { studySelector?.cancelAll(); adapter?.stop(); adapter = undefined; chatHostView?.webContents.close(); chatHostView = undefined; chatgptAutomation = undefined; chatBackgroundWindow?.destroy(); chatBackgroundWindow = undefined; overlayWindow?.close() })
+  mainWindow.on('restore', applyWindowMode); mainWindow.on('closed', () => { reviewShutdown = true; closeChatGPTReviewWindows(); studySelector?.cancelAll(); adapter?.stop(); adapter = undefined; chatHostView?.webContents.close(); chatHostView = undefined; chatgptAutomation = undefined; chatBackgroundWindow?.destroy(); chatBackgroundWindow = undefined; overlayWindow?.close() })
 }
 
 function createOverlayWindow(): void {
@@ -481,12 +483,12 @@ async function prepareWebPractice(topic: string, level: string | undefined, stre
 function setConnection(next: Partial<ConnectionState>): ConnectionState { connection = { ...connection, ...next }; connection.ready = connection.providers[connection.activeProvider]; applyWindowMode(); announceConnection(); return connection }
 
 async function chooseArchiveDirectory(): Promise<string | undefined> {
-  if (importingBook || activeSession || reviewBusy || trainerService?.isBusy) throw new Error('请先结束当前练习或取消训练处理，再更改记录文件夹。')
+  if (importingBook || activeSession || reviewQueue.busy || trainerService?.isBusy) throw new Error('请先结束当前练习或取消训练处理，再更改记录文件夹。')
   const options: OpenDialogOptions = { title: '选择学习记录文件夹', defaultPath: archiveDirectory, properties: ['openDirectory', 'createDirectory'] }
   const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
   const directory = result.filePaths[0]
   if (result.canceled || !directory) return undefined
-  if (transferBusy || importingBook || activeSession || reviewBusy || trainerService?.isBusy) throw new Error('当前有学习或迁移任务，请稍后再切换目录。')
+  if (transferBusy || importingBook || activeSession || reviewQueue.busy || trainerService?.isBusy) throw new Error('当前有学习或迁移任务，请稍后再切换目录。')
   archiveDirectory = directory
   store = new SpeakSubStore(archiveDirectory)
   connectArchiveServices()
@@ -509,7 +511,7 @@ async function completeConnection(): Promise<ConnectionState> {
 }
 
 async function clearEmbeddedWebConnectionLogin(): Promise<ConnectionState> {
-  if (activeSession || reviewBusy) throw new Error('请先结束当前练习，再重置登录状态。')
+  if (activeSession || reviewQueue.busy) throw new Error('请先结束当前练习，再重置登录状态。')
   const webSession = session.fromPartition(WEB_PRACTICE_PARTITION)
   const cookies = await webSession.cookies.get({})
   const targets = cookies.flatMap((cookie) => {
@@ -531,7 +533,7 @@ async function clearEmbeddedWebConnectionLogin(): Promise<ConnectionState> {
 
 async function clearWebConnectionLogin(): Promise<ConnectionState> {
   studySelector?.cancelAll()
-  if (activeSession || reviewBusy) throw new Error('请先结束当前练习，再清除缓存并重新登录 ChatGPT。')
+  if (activeSession || reviewQueue.busy) throw new Error('请先结束当前练习，再清除缓存并重新登录 ChatGPT。')
   const webSession = session.fromPartition(WEB_PRACTICE_PARTITION)
   await clearConnectionCaches(webSession)
   const next = await clearEmbeddedWebConnectionLogin()
@@ -540,7 +542,7 @@ async function clearWebConnectionLogin(): Promise<ConnectionState> {
 }
 
 async function reloadWebConnectionPage(): Promise<void> {
-  if (activeSession || reviewBusy) throw new Error('请先结束当前练习，再刷新 ChatGPT 连接页。')
+  if (activeSession || reviewQueue.busy) throw new Error('请先结束当前练习，再刷新 ChatGPT 连接页。')
   if (!chatHostView) throw new Error('ChatGPT 连接页尚未准备好。')
   connectionPageFailed = false
   announceAutomation({ phase: 'idle', message: '正在绕过缓存刷新 ChatGPT 连接页。' })
@@ -553,7 +555,7 @@ async function reloadWebConnectionPage(): Promise<void> {
 }
 
 async function importWebConnectionLogin(): Promise<ConnectionState> {
-  if (activeSession || reviewBusy) throw new Error('请先结束当前练习，再重新登录 ChatGPT。')
+  if (activeSession || reviewQueue.busy) throw new Error('请先结束当前练习，再重新登录 ChatGPT。')
   if (browserLoginTask) return browserLoginTask
   const loginStartedAt = Date.now()
   browserLoginTask = (async () => {
@@ -604,17 +606,14 @@ async function sendPracticeMessage(message: string): Promise<void> {
 }
 
 async function askWebReview(prompt: string): Promise<unknown> {
-  if (!connection.ready || !chatHostView) throw new Error('请先连接 ChatGPT 网页，再生成复盘。')
-  const fresh = await chatgptAutomation?.startNewChat()
-  if (!fresh?.ok) throw new Error(fresh?.message ?? '无法打开复盘对话。')
-  return requestWebReview(reviewPage(chatHostView.webContents), prompt)
+  if (!connection.ready) throw new Error('请先连接 ChatGPT 网页，再生成复盘。')
+  return requestChatGPTReview(prompt, WEB_PRACTICE_PARTITION)
 }
 
 async function generateArchivedReview(sessionId: string, afterArchive?: Promise<void>) {
-  if (reviewBusy) throw new Error('已有复盘正在生成，请稍候。')
-  reviewBusy = true
-  try {
+  return reviewQueue.run(sessionId, async () => {
     await afterArchive
+    if (reviewShutdown) throw new Error('应用正在退出，复盘未完成。')
     const detail = store.getSessionDetail(sessionId)
     if (detail.status !== 'completed') throw new Error('只有已完成的练习可以生成复盘。')
     const result = await learning.reviewWithSentences(store.readArchivedSessionMarkdown(sessionId), detail.correctionStrength, detail.favoriteWords, detail.favoriteSentences ?? [], { cards: store.notebook.reviewCards(sessionId), turns: learningTurns(detail) })
@@ -622,8 +621,7 @@ async function generateArchivedReview(sessionId: string, afterArchive?: Promise<
     store.syncLearningCards()
     const warnings = store.notebook.applyAI(saved, result.cardUpdates ?? [])
     return { saved, warning: warnings.length ? '对话复盘已保存。' + warnings.join('\n') : undefined }
-  }
-  finally { reviewBusy = false }
+  })
 }
 
 function installIpc(): void {
@@ -727,7 +725,6 @@ function installIpc(): void {
   })
   handle('window:close', (event) => { if (event.sender === mainWindow?.webContents) mainWindow.close() })
   handle('practice:start', (_event, input: unknown, cardInput: unknown) => startPracticeWithSubtitles(() => practiceController.start(async (signal) => {
-    if (reviewBusy) throw new Error('请等待当前复盘完成。')
     const preferences = practicePreferencesSchema.parse(input)
     const request = cardInput === undefined ? undefined : cardPracticeSchema.parse(cardInput)
     if (request) store.syncLearningCards()
@@ -763,7 +760,7 @@ function installIpc(): void {
     books.remove(id)
   })
   handle('books:start-voice', (_event, at) => {
-    if (activeSession || reviewBusy || transferBusy || ['starting', 'ending'].includes(practiceController.lifecycle)) throw new Error('请先结束当前对话或等待复盘完成。')
+    if (activeSession || transferBusy || ['starting', 'ending'].includes(practiceController.lifecycle)) throw new Error('请先结束当前对话。')
     const source = books.source(at)
     return practiceController.start(async signal => {
       startingBookVoice = signal
@@ -788,7 +785,7 @@ function installIpc(): void {
   })
   handle('books:mute', (_event, id) => currentVoice(id).pause())
   handle('books:discuss', (_event, at, question, context) => {
-    if (activeSession || reviewBusy || ['starting', 'ending'].includes(practiceController.lifecycle)) throw new Error('请先结束当前对话或等待复盘完成。')
+    if (activeSession || ['starting', 'ending'].includes(practiceController.lifecycle)) throw new Error('请先结束当前对话。')
     const { topic, prompt, opening } = books.discussion(at, question, context)
     return practiceController.start(async signal => {
       activeSource = 'chatgpt-web'
@@ -1031,7 +1028,7 @@ function installIpc(): void {
     clipboard.writeText('1091142340')
     return '1091142340'
   })
-  handle('data:clear', async () => { if (importingBook || activeSession || reviewBusy || trainerService?.isBusy) throw new Error('请先结束当前练习或取消训练处理，再清除数据。'); const clearingAudio = trainerService.audioCache.clear(); trainerService.runtime.stop(); await clearingAudio; books.clear(); trainerStore.clear(); store.clear(); appSettings.clear(); subtitle = defaultSubtitlePreferences; events = []; practiceController.reset(); broadcast('subtitle:settings', subtitle); return setConnection(appSettings.connection('chatgpt-web', true)) })
+  handle('data:clear', async () => { if (importingBook || activeSession || reviewQueue.busy || trainerService?.isBusy) throw new Error('请先结束当前练习或取消训练处理，再清除数据。'); const clearingAudio = trainerService.audioCache.clear(); trainerService.runtime.stop(); await clearingAudio; books.clear(); trainerStore.clear(); store.clear(); appSettings.clear(); subtitle = defaultSubtitlePreferences; events = []; practiceController.reset(); broadcast('subtitle:settings', subtitle); return setConnection(appSettings.connection('chatgpt-web', true)) })
 }
 
 protocol.registerSchemesAsPrivileged(['speakhub-media', 'speakhub-wallpaper'].map(scheme => ({ scheme, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } })))
@@ -1071,7 +1068,7 @@ if (!hasSingleInstanceLock) {
     companion = new TrainerCompanion({
       promptOverrides: () => appSettings.practicePreferences().promptOverrides,
       material: id => trainerStore.get(id), session: () => activeSession,
-      unavailable: () => transferBusy || reviewBusy || trainerService.isBusy || ['starting', 'ending'].includes(practiceController.lifecycle),
+      unavailable: () => transferBusy || trainerService.isBusy || ['starting', 'ending'].includes(practiceController.lifecycle),
       prepareMedia: prepareTrainerMedia,
       start: profile => startPracticeWithSubtitles(() => practiceController.start(async signal => {
         if (!connection.ready) throw new Error('请先连接 ChatGPT，再开启视频陪练。')
@@ -1109,7 +1106,7 @@ if (!hasSingleInstanceLock) {
     const showPersistedOverlay = subtitle.visible
     try { registerMicrophoneShortcut(microphoneShortcut) } catch (error) { microphoneShortcutError = error instanceof Error ? error.message : 'The saved microphone shortcut is unavailable.' }
     createMainWindow(); createChatHostView(); createOverlayWindow(); installIpc(); applyWindowMode(); if (microphoneShortcutError) announceAutomation({ phase: 'failed', message: microphoneShortcutError, recoverable: true }); if (showPersistedOverlay) showOverlay()
-    app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) { createMainWindow(); createChatHostView(); createOverlayWindow(); applyWindowMode() } })
+    app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) { reviewShutdown = false; createMainWindow(); createChatHostView(); createOverlayWindow(); applyWindowMode() } })
   }).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error)
     diagnostics?.write('startup-failed', { message })
@@ -1124,6 +1121,8 @@ if (!hasSingleInstanceLock) {
 app.on('will-quit', () => globalShortcut.unregister(microphoneShortcut))
 
 app.on('before-quit', event => {
+  reviewShutdown = true
+  closeChatGPTReviewWindows()
   if (trainerService?.videoLogin.isActive) { event.preventDefault(); void trainerService.videoLogin.cancel().finally(() => app.quit()) }
   studySelector?.cancelAll();trainerService?.audioCache.dispose();trainerService?.runtime.stop(); stopSessionCheckpoint(true); dictionaryManager?.close()
 })
