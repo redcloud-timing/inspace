@@ -48,6 +48,7 @@ export class TtsCache {
   }
   private async prune(): Promise<void> {
     let size = [...this.entries.values()].reduce((total, entry) => total + entry.size, 0)
+    if (size <= this.limitBytes) return
     for (const [key, entry] of [...this.entries].sort((a, b) => a[1].used - b[1].used)) {
       if (size <= this.limitBytes) break
       await this.remove(key); size -= entry.size
@@ -82,7 +83,10 @@ export class TtsCache {
       const metadata = metadataSchema.parse(JSON.parse(json))
       if (!isMp3(audio) || digest(audio) !== metadata.hash) throw new Error('Invalid cached audio')
       const now = new Date()
-      this.entries.get(key)!.used = now.getTime()
+      // The stable sort in prune uses Map order to break ties within a clock tick.
+      const entry = this.entries.get(key)!
+      this.entries.delete(key)
+      this.entries.set(key, { ...entry, used: now.getTime() })
       await utimes(join(this.directory, `${key}.mp3`), now, now).catch(() => undefined)
       return { audio_b64: audio.toString('base64'), mime: metadata.mime, marks: metadata.marks }
     } catch { await this.remove(key); return undefined }
@@ -131,6 +135,8 @@ export class TtsCache {
   }
   prepareCards(cards: LearningCard[]): void {
     if (this.disposed || this.clearing) return
+    // Book excerpts must only leave the device on explicit playback.
+    cards = cards.filter(card => !card.bookSource)
     // All words first, then sentences; one background synthesis at a time.
     const texts = [...cards.filter(card => card.kind === 'word').map(card => card.title), ...cards.flatMap(cardAudioTexts)]
     for (const text of texts) {

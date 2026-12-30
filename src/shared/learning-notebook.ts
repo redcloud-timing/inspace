@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { bookSourceSchema } from './books'
 import { calendarStampSchema } from './learning-calendar'
 import type { SessionArchiveDetail, SessionArchiveSummary } from './types'
 import { resolvePromptTemplate, type PromptOverrides } from './prompt-templates'
@@ -27,6 +28,7 @@ export const cardContentSchema = z.object({
 })
 export type CardContent = z.infer<typeof cardContentSchema>
 export const cardSchema = cardContentSchema.extend({
+  bookSource: bookSourceSchema.optional(),
   id: z.string().uuid(), createdAt: z.string().datetime(), updatedAt: z.string().datetime(),
   status: cardStatusSchema, nextReviewAt: z.string().datetime(), intervalDays: z.number().min(0).max(180),
   repetitions: z.number().int().nonnegative(), revision: z.number().int().nonnegative(),

@@ -1,5 +1,6 @@
 import { protocol } from 'electron'
 import { saveTextAnnotation } from './text-annotation'
+import { BookStore } from './book-store'
 import { TrainerService } from './trainer-service'
 import { TrainerStore } from './trainer-store'
 import { TrainerCompanion } from './trainer-companion'
@@ -94,10 +95,14 @@ let sessionCheckpoint: SessionCheckpoint | undefined
 let trainerService: TrainerService
 let trainerStore: TrainerStore
 let archiveDirectory: string
+let books: BookStore
+let importingBook = false
+let bookSession: { id: string; opening: string } | undefined
 let transferBusy = false
 const learningTransfer = new LearningTransfer()
 let audioNotebook: LearningNotebook | undefined
-function connectCardAudio(): void {
+function connectArchiveServices(): void {
+  books = new BookStore(archiveDirectory)
   if (audioNotebook) audioNotebook.onCardsChanged = undefined
   audioNotebook = store.notebook
   audioNotebook.onCardsChanged = cards => trainerService.audioCache.prepareCards(cards)
@@ -121,7 +126,7 @@ function syncStudyCards(): void {
 const transferContext = () => ({ store, trainer: trainerStore, archiveDirectory, mediaDirectory: join(app.getPath('userData'), 'trainer', 'media'), preferences: appSettings.practicePreferences(), version: app.getVersion() })
 async function transferAction<T>(event: Electron.IpcMainInvokeEvent, action: () => Promise<T>): Promise<T> {
   if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('数据迁移只能由主窗口发起。')
-  if (transferBusy || activeSession || reviewBusy || trainerService.isBusy || ['starting', 'ending'].includes(practiceController.lifecycle)) throw new Error('请先结束当前练习或训练处理，再迁移数据。')
+  if (importingBook || transferBusy || activeSession || reviewBusy || trainerService.isBusy || ['starting', 'ending'].includes(practiceController.lifecycle)) throw new Error('请先结束当前练习或训练处理，再迁移数据。')
   transferBusy = true
   try { return await action() } finally { transferBusy = false }
 }
@@ -318,6 +323,11 @@ function handleEvent(event: Omit<TranscriptEvent, 'id' | 'sessionId'>): void {
   if (!activeSession) return
   const previous = events.find(e => e.sourceMessageId === event.sourceMessageId)
   const next: TranscriptEvent = { ...event, id: randomUUID(), sessionId: activeSession.id, trainerContext: previous?.trainerContext ?? pendingContext ?? activeSession.trainerContext ?? companion?.state?.source, isSetup: event.speaker === 'user' && setupPrompts.has(event.text.replace(/\s+/g, ' ').trim()) }
+  // Preserve the actual first question in the archive, without the setup instructions.
+  if (next.isSetup && bookSession?.id === activeSession.id) {
+    next.text = bookSession.opening
+    next.isSetup = false
+  }
   events = mergeTranscriptEvent(events, next); store.upsertEvent(next); broadcast('transcript:event', next)
   diagnostics?.write('transcript', { sessionId: activeSession.id, speaker: next.speaker, status: next.status, characters: next.text.length, total: events.length })
 }
@@ -340,7 +350,7 @@ function beginWebAdapter(): void {
   adapter.start()
 }
 
-async function prepareWebPractice(topic: string, level: string | undefined, strength: CorrectionStrength, mode: PracticeMode, focus: string | undefined, prompt: string | undefined, signal: AbortSignal, cards: LearningCard[] = [], trainerContext?: CompanionSource) {
+async function prepareWebPractice(topic: string, level: string | undefined, strength: CorrectionStrength, mode: PracticeMode, focus: string | undefined, prompt: string | undefined, signal: AbortSignal, cards: LearningCard[] = [], trainerContext?: CompanionSource, bookOpening?: string) {
   assertPracticeStartActive(signal)
   if (!connection.providers['chatgpt-web']) throw new Error('请先在连接页登录 ChatGPT。')
   const automation = chatgptAutomation
@@ -353,7 +363,9 @@ async function prepareWebPractice(topic: string, level: string | undefined, stre
   assertPracticeStartActive(signal)
   announceAutomation({ phase: 'filling-prompt', message: '正在等待 ChatGPT 输入框并发送提示词。' })
   const profile = parsePracticeProfile({ topic, level, correctionStrength: strength, source: 'chatgpt-web', mode, focus, prompt, trainerContext })
-  const session = beginSession(profile); beginWebAdapter()
+  const session = beginSession(profile)
+  bookSession = bookOpening ? { id: session.id, opening: bookOpening } : undefined
+  beginWebAdapter()
   const captureChat = async () => {
     const capture = await automation.captureConversationUrl()
     if (signal.aborted || activeSession?.id !== session.id) return
@@ -399,15 +411,15 @@ async function prepareWebPractice(topic: string, level: string | undefined, stre
 function setConnection(next: Partial<ConnectionState>): ConnectionState { connection = { ...connection, ...next }; connection.ready = connection.providers[connection.activeProvider]; applyWindowMode(); announceConnection(); return connection }
 
 async function chooseArchiveDirectory(): Promise<string | undefined> {
-  if (activeSession || reviewBusy || trainerService?.isBusy) throw new Error('请先结束当前练习或取消训练处理，再更改记录文件夹。')
+  if (importingBook || activeSession || reviewBusy || trainerService?.isBusy) throw new Error('请先结束当前练习或取消训练处理，再更改记录文件夹。')
   const options: OpenDialogOptions = { title: '选择学习记录文件夹', defaultPath: archiveDirectory, properties: ['openDirectory', 'createDirectory'] }
   const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
   const directory = result.filePaths[0]
   if (result.canceled || !directory) return undefined
-  if (transferBusy || activeSession || reviewBusy || trainerService?.isBusy) throw new Error('当前有学习或迁移任务，请稍后再切换目录。')
+  if (transferBusy || importingBook || activeSession || reviewBusy || trainerService?.isBusy) throw new Error('当前有学习或迁移任务，请稍后再切换目录。')
   archiveDirectory = directory
   store = new SpeakSubStore(archiveDirectory)
-  connectCardAudio()
+  connectArchiveServices()
   trainerStore = new TrainerStore(join(archiveDirectory, 'trainer'))
   appSettings.setArchiveDirectory(archiveDirectory)
   return archiveDirectory
@@ -546,6 +558,7 @@ async function generateArchivedReview(sessionId: string, afterArchive?: Promise<
 
 function installIpc(): void {
   const handle: typeof ipcMain.handle = (name, action) => ipcMain.handle(name, (event, ...args) => {
+    if (name.startsWith('books:') && (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame)) throw new Error('请在主窗口使用书籍精读。')
     if ((name.startsWith('companion:') || name.startsWith('subtitle:')) && ((event.sender !== mainWindow?.webContents && event.sender !== overlayWindow?.webContents) || event.senderFrame !== event.sender.mainFrame)) throw new Error('该接口只允许应用窗口使用。')
     if (transferBusy && !name.startsWith('window:') && !name.startsWith('app:')) throw new Error('数据迁移正在处理，请稍后再操作。')
     return action(event, ...args)
@@ -588,7 +601,7 @@ function installIpc(): void {
     const nextStore = new SpeakSubStore(directory), nextTrainer = new TrainerStore(join(directory, 'trainer'))
     appSettings.activateArchive(directory, preferences)
     archiveDirectory = directory; store = nextStore; trainerStore = nextTrainer
-    connectCardAudio()
+    connectArchiveServices()
   })))
   handle('app:version', () => app.getVersion())
   handle('app:state', () => state())
@@ -659,6 +672,34 @@ function installIpc(): void {
     assertPracticeStartActive(signal)
     return prepareWebPractice(profile.topic, profile.level, profile.correctionStrength, profile.mode, undefined, profile.prompt, signal, cards)
   }, () => activeSession ? { session: activeSession, voiceStarted: automationStatus.phase === 'voice-started', source: activeSource, mode: activeMode } : undefined), showOverlay, reportSubtitleVisibilityError))
+  handle('books:list', () => books.list())
+  handle('books:import', async () => {
+    if (importingBook) throw new Error('已有书籍正在导入。')
+    importingBook = true
+    try {
+      const file = await dialog.showOpenDialog({ title: '导入英文书籍', properties: ['openFile'], filters: [{ name: 'EPUB 电子书', extensions: ['epub'] }] })
+      if (!file.canceled && file.filePaths.length) return await books.importEpub(file.filePaths[0])
+    } finally { importingBook = false }
+  })
+  handle('books:chapter', (_event, id, chapter) => books.chapter(id, chapter))
+  handle('books:save', (_event, value) => books.progress(value))
+  handle('books:edit', (_event, at, change) => books.edit(at, change))
+  handle('books:favorite', (_event, at, term) => { store.notebook.captureBook(books.source(at), term) })
+  handle('books:remove', (_event, id) => {
+    if (importingBook || activeSession) throw new Error('请先完成导入或结束讨论。')
+    books.remove(id)
+  })
+  handle('books:discuss', (_event, at, question, context) => {
+    if (activeSession || reviewBusy || ['starting', 'ending'].includes(practiceController.lifecycle)) throw new Error('请先结束当前对话或等待复盘完成。')
+    const { topic, prompt, opening } = books.discussion(at, question, context)
+    return practiceController.start(async signal => {
+      activeSource = 'chatgpt-web'
+      activeMode = 'text'
+      microphoneGate.start('text')
+      announceMicrophone()
+      return prepareWebPractice(topic, undefined, 'light', 'text', undefined, prompt, signal, [], undefined, opening)
+    }, () => undefined)
+  })
   handle('practice:preferences:get', () => appSettings.practicePreferences())
   handle('companion:state', () => companion.state)
   handle('companion:start', (event, request) => {
@@ -720,7 +761,10 @@ function installIpc(): void {
       activeSession = undefined; companion.clear(); microphoneGate.end(); announceMicrophone()
       setConnection({ pageVisible: false })
       announceAutomation({ phase: 'idle', message: '本次练习已保存。' })
-      if (voiceStopped) {
+      // A book question is archived locally without a second automatic web request.
+      const reviewPending = voiceStopped && bookSession?.id !== session.id
+      bookSession = undefined
+      if (reviewPending) {
         // Reserve the shared ChatGPT view now. Let the end result reach the UI
         // before starting a review that can take much longer than the archive.
         const afterArchive = new Promise<void>(resolve => setImmediate(resolve))
@@ -730,7 +774,7 @@ function installIpc(): void {
           broadcast('practice:reviewed', { sessionId: ended.id, error: error instanceof Error ? error.message : '复盘失败，可在学习页重试。' })
         })
       }
-      return { session: ended, reviewPending: voiceStopped, error, voiceStopped, voiceWarning }
+      return { session: ended, reviewPending, error, voiceStopped, voiceWarning }
     }, () => Boolean(activeSession))
     broadcast('practice:ended', result)
     return result
@@ -885,7 +929,7 @@ function installIpc(): void {
     clipboard.writeText('1091142340')
     return '1091142340'
   })
-  handle('data:clear', async () => { if (activeSession || reviewBusy || trainerService?.isBusy) throw new Error('请先结束当前练习或取消训练处理，再清除数据。'); const clearingAudio = trainerService.audioCache.clear(); trainerService.runtime.stop(); await clearingAudio; trainerStore.clear(); store.clear(); appSettings.clear(); subtitle = defaultSubtitlePreferences; events = []; practiceController.reset(); broadcast('subtitle:settings', subtitle); return setConnection(appSettings.connection('chatgpt-web', true)) })
+  handle('data:clear', async () => { if (importingBook || activeSession || reviewBusy || trainerService?.isBusy) throw new Error('请先结束当前练习或取消训练处理，再清除数据。'); const clearingAudio = trainerService.audioCache.clear(); trainerService.runtime.stop(); await clearingAudio; books.clear(); trainerStore.clear(); store.clear(); appSettings.clear(); subtitle = defaultSubtitlePreferences; events = []; practiceController.reset(); broadcast('subtitle:settings', subtitle); return setConnection(appSettings.connection('chatgpt-web', true)) })
 }
 
 protocol.registerSchemesAsPrivileged(['speakhub-media', 'speakhub-wallpaper'].map(scheme => ({ scheme, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } })))
@@ -919,7 +963,7 @@ if (!hasSingleInstanceLock) {
     trainerService.dataTransferBusy = () => transferBusy
     trainerService.materialInUse = id => activeSession?.trainerContext?.materialId === id
     trainerService.register()
-    connectCardAudio()
+    connectArchiveServices()
     wallpapers = new SubtitleWallpaperStore(join(userData, 'subtitle-wallpapers'))
     protocol.handle('speakhub-wallpaper', request => { const file = wallpapers.resolve(request.url); return file ? net.fetch(pathToFileURL(file).toString()) : new Response('Not found', { status: 404 }) })
     companion = new TrainerCompanion({

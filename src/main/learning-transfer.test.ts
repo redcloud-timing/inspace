@@ -55,6 +55,22 @@ async function rewrite(source: string, change: (directory: string) => void): Pro
   const target = join(root, `${randomUUID()}.zip`); await writeZip(directory, [...entries.keys()], target); return target
 }
 describe('learning transfer v1', () => {
+  it('keeps the local bookshelf when activating an archive and transfers only card excerpts', async () => {
+    const source = context('book-source'), destination = context('book-target')
+    const dir = 'inspace-books-v1'
+    for (const ctx of [source, destination]) mkdirSync(join(ctx.archiveDirectory, dir))
+    writeFileSync(join(source.archiveDirectory, dir, 'private.txt'), 'Not in the bundle')
+    writeFileSync(join(destination.archiveDirectory, dir, 'local.txt'), 'Local book')
+    const card = source.store.notebook.captureBook({ id: 'a'.repeat(64), chapter: 1, paragraph: 3, offset: 4,
+      title: 'Test book', quote: 'Just one sentence.' }, 'one')
+    const zip = join(root, 'books.zip')
+    await transfer.export(source, zip)
+    const preview = await transfer.preview(destination, zip)
+    const result = await transfer.import(destination, preview.token, false, () => {})
+    expect(new SpeakSubStore(result.directory).notebook.snapshot().cards[0]).toEqual(card)
+    expect(readFileSync(join(result.directory, dir, 'local.txt'), 'utf8')).toBe('Local book')
+    expect(existsSync(join(result.directory, dir, 'private.txt'))).toBe(false)
+  })
   it('round-trips authored annotations, nonadjacent highlights and trusted material provenance', async () => {
     const source = context('annotation-source'), destination = context('annotation-destination')
     const sentenceId = randomUUID(), text = 'Take your shoes off.'

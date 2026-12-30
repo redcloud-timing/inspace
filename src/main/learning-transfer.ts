@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
-import { copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { libraryName } from './book-store'
+import { cp, copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { z } from 'zod'
@@ -248,6 +249,12 @@ export class LearningTransfer {
       const restored = await snapshot({ ...context, store: new SpeakSubStore(directory), trainer: new TrainerStore(join(directory, 'trainer')), archiveDirectory: directory, preferences: data['preferences.json'].practice })
       if (canonical(restored.data) !== canonical(data)) throw new Error('迁移后的重新读取校验不一致，原档案保持不变。')
       const preferences = usePreferences ? data['preferences.json'].practice : undefined
+      // The ZIP excludes books. Keep the target archive's local library on activation.
+      const library = join(context.archiveDirectory, libraryName)
+      const localBooks = await lstat(library).catch(error => {
+        if (error.code !== 'ENOENT') throw error
+      })
+      if (localBooks?.isDirectory()) await cp(library, join(directory, libraryName), { recursive: true })
       activate(directory, preferences); activated = true
       await this.cancel(token).catch(() => undefined) // Cleanup cannot turn an already activated import into a reported failure.
       return { directory, previousDirectory: context.archiveDirectory, added: merged.added, preferences }

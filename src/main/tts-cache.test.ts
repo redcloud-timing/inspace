@@ -159,6 +159,20 @@ describe('persistent card audio and shared TTS', () => {
     await expect(offline.cache.get('two', accent, voice)).rejects.toThrow('offline')
   })
 
+  it('keeps the last replay when writes and playback share a timestamp', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const { cache } = makeCache(undefined, 2200)
+      await cache.get('one', accent, voice)
+      await cache.get('two', accent, voice)
+      await cache.get('one', accent, voice)
+      await cache.get('three', accent, voice)
+      const offline = makeCache(vi.fn(async () => { throw new Error('offline') }), 2200)
+      await expect(offline.cache.get('one', accent, voice)).resolves.toEqual(audio())
+      await expect(offline.cache.get('two', accent, voice)).rejects.toThrow('offline')
+    } finally { vi.useRealTimers() }
+  })
+
   it('clears queued work and rejects late synthesis without recreating deleted user data', async () => {
     let finish!: (value: TtsAudio) => void
     const { cache, synthesize } = makeCache(vi.fn(() => new Promise<TtsAudio>(resolve => { finish = resolve })))

@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [externalizeDepsPlugin({ exclude: ['parse5'] })],
     build: { lib: { entry: { index: resolve(__dirname, 'src/main/index.ts') }, formats: ['cjs'], fileName: '[name]' } }
   },
   preload: {

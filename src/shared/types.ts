@@ -321,6 +321,7 @@ export interface SpeakSubApi {
   }
   chooseSubtitleWallpaper: () => Promise<SubtitlePreferences>
   transfer: import('./learning-transfer').TransferApi
+  books: import('./books').BooksApi
   trainer: import('./trainer').TrainerApi
   getAppVersion: () => Promise<string>
   startPractice: (preferences: PracticePreferences, cards?: import('./learning-notebook').CardPracticeRequest) => Promise<PracticeStartResult>

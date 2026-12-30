@@ -76,8 +76,9 @@ export class LearningNotebook {
       schedulerVersion: 'heuristic-1', ...extra })
   }
   private touch(card: LearningCard): void { card.updatedAt = this.now().toISOString(); card.revision++ }
-  private add(input: CreateCardInput, at: string, sourceKey?: string, basis: 'recorded' | 'inferred' = 'recorded'): LearningCard {
+  private add(input: CreateCardInput, at: string, sourceKey?: string, basis: 'recorded' | 'inferred' = 'recorded', bookSource?: LearningCard['bookSource']): LearningCard {
     const card: LearningCard = {
+      ...(bookSource ? { bookSource } : {}),
       title: input.title, kind: input.kind, goal: input.goal ?? `在自己的生活中使用「${input.title}」`,
       explanation: input.explanation ?? '', personal: input.personal ?? '', example: input.example ?? '',
       examplePinned: input.examplePinned ?? false, question: input.question ?? '',
@@ -90,11 +91,23 @@ export class LearningNotebook {
       nextReviewAt: at, intervalDays: 0, repetitions: 0, revision: 0
     }
     this.data.cards.push(card)
-    this.event(card, 'created', input.materialSource ? '从视频口语训练收藏了重点' : basis === 'inferred' ? '从原有收藏保留到重点卡片' : '标记了一个值得再学的重点', { at, calendar: calendarStamp(at, basis), actor: basis === 'inferred' ? 'import' : 'user', source: input.source, materialSource: input.materialSource, sourceKey })
+    this.event(card, 'created', bookSource ? '从书籍精读收藏了重点' : input.materialSource ? '从视频口语训练收藏了重点' : basis === 'inferred' ? '从原有收藏保留到重点卡片' : '标记了一个值得再学的重点', { at, calendar: calendarStamp(at, basis), actor: basis === 'inferred' ? 'import' : 'user', source: input.source, materialSource: input.materialSource, sourceKey })
     return card
   }
   create(input: CreateCardInput): LearningCard {
     return this.transaction(() => this.add(createCardSchema.parse(input), this.now().toISOString()))
+  }
+  captureBook(source: NonNullable<LearningCard['bookSource']>, term?: string): LearningCard {
+    const title = term === undefined ? source.quote.slice(0, 500) : z.string().trim().min(1).max(120).parse(term)
+    if (!source.quote.toLowerCase().includes(title.toLowerCase())) throw new Error('收藏内容必须来自原句。')
+    const key = ['book', source.id, source.chapter, source.paragraph, source.offset, term ? normalized(title) : ''].join(':')
+    return this.transaction(() => {
+      const previous = this.data.events.find(event => event.sourceKey === key)
+      if (previous) return this.requireCard(previous.cardId)
+      const kind = term && !/\s/.test(term) ? 'word' : 'expression'
+      return this.add(createCardSchema.parse({ title, kind, example: source.quote.slice(0, 1500), examplePinned: true,
+        wordDetails: { originalSentence: source.quote } }), this.now().toISOString(), key, 'recorded', source)
+    })
   }
   captureMaterial(input: CreateCardInput): LearningCard {
     const parsed = createCardSchema.parse(input)

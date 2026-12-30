@@ -11,12 +11,18 @@ importers:
 
   .:
     dependencies:
+      parse5:
+        specifier: 8.0.1
+        version: 8.0.1
       react:
         specifier: ^19.1.1
         version: 19.2.7
       react-dom:
         specifier: ^19.1.1
         version: 19.2.7(react@19.2.7)
+      saxes:
+        specifier: 6.0.0
+        version: 6.0.0
       ws:
         specifier: ^8.21.1
         version: 8.21.1

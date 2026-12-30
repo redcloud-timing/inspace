@@ -52,6 +52,16 @@ const api: SpeakSubApi = {
     cancel: token => ipcRenderer.invoke('learning:transfer:cancel', token),
     import: (token, usePreferences) => ipcRenderer.invoke('learning:transfer:import', token, usePreferences)
   },
+  books: {
+    list: () => ipcRenderer.invoke('books:list'),
+    importEpub: () => ipcRenderer.invoke('books:import'),
+    chapter: (id, chapter) => ipcRenderer.invoke('books:chapter', id, chapter),
+    save: progress => ipcRenderer.invoke('books:save', progress),
+    remove: id => ipcRenderer.invoke('books:remove', id),
+    edit: (at, change) => ipcRenderer.invoke('books:edit', at, change),
+    favorite: (at, term) => ipcRenderer.invoke('books:favorite', at, term),
+    discuss: (at, question, context) => ipcRenderer.invoke('books:discuss', at, question, context)
+  },
   trainer: {
     networkSettings: () => ipcRenderer.invoke('trainer:networkSettings'),
     saveNetworkSettings: value => ipcRenderer.invoke('trainer:saveNetworkSettings', value),
