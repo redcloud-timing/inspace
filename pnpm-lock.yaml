@@ -23,6 +23,9 @@ importers:
       saxes:
         specifier: 6.0.0
         version: 6.0.0
+      undici:
+        specifier: 6.27.0
+        version: 6.27.0
       ws:
         specifier: ^8.21.1
         version: 8.21.1

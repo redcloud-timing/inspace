@@ -3,8 +3,15 @@ import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
+import { Agent } from 'undici'
 import { trainerTaskProgressSchema, type TrainerTaskProgress } from '../shared/trainer-task'
 import { trainerStartupFailure, TrainerStartupExitError } from './trainer-startup-error'
+
+// Node fetch's undici defaults abort a request after 5 minutes without response
+// headers or body bytes. Extraction and transcription legitimately take longer
+// and return only one JSON response, so their explicit AbortSignal is the
+// deadline; the same agent also keeps loopback traffic away from env proxies.
+export const trainerAgentOptions = { headersTimeout: 0, bodyTimeout: 0 } as const
 
 /** Only main can call this service. The renderer receives neither its token nor its port. */
 export class TrainerRuntime {
@@ -15,6 +22,7 @@ export class TrainerRuntime {
   private base = ''
   private token = ''
   private generation = 0
+  private agent = new Agent(trainerAgentOptions)
   constructor(private resources: string, private directory: string, private credentials: () => { key?: string; region?: string }, private packaged = false) {}
   async start(): Promise<void> {
     if (this.base) return
@@ -79,7 +87,7 @@ export class TrainerRuntime {
           if (!startupFinished) stderr = (stderr + chunk.toString()).slice(-16384)
         })
         child.on('error', () => finish(new Error('无法启动 Python 训练服务，请检查运行环境。')))
-        child.on('exit', () => { if (this.child === child) { this.child = undefined; this.base = '' } })
+        child.on('exit', () => { if (this.child === child) { this.child = undefined; this.base = ''; this.rotateAgent() } })
         // close follows stderr drainage, so a final import/DLL error is available.
         child.on('close', (code, signal) => {
           if (generation !== this.generation) { finish(new Error('训练任务已取消。')); return }
@@ -97,7 +105,7 @@ export class TrainerRuntime {
       for (let i = 0; i < 100; i++) {
         if (generation !== this.generation || child.killed) throw new Error('训练任务已取消。')
         if (child.exitCode !== null) throw new TrainerStartupExitError(failure(child.exitCode, child.signalCode))
-        try { const response = await fetch(base + '/api/health', { headers: { 'x-speakhub-token': token }, signal: AbortSignal.timeout(1000) }); if (response.ok) {
+        try { const response = await fetch(base + '/api/health', { headers: { 'x-speakhub-token': token }, signal: AbortSignal.timeout(1000), dispatcher: this.agent } as RequestInit & { dispatcher: Agent }); if (response.ok) {
           if (generation !== this.generation || child.killed) throw new Error('训练任务已取消。')
           if (child.exitCode !== null) throw new TrainerStartupExitError(failure(child.exitCode, child.signalCode))
           startupFinished = true; stderr = ''; this.base = base; return
@@ -109,6 +117,7 @@ export class TrainerRuntime {
       if (this.child === child) {
         this.child = undefined; this.base = ''
         this.terminate(child)
+        this.rotateAgent()
       }
       throw error
     }
@@ -135,15 +144,22 @@ export class TrainerRuntime {
   }
   async fetch(path: string, body?: BodyInit, timeout = 120000, headers: Record<string, string> = {}): Promise<Response> {
     await this.start()
-    return fetch(this.base + path, { method: body === undefined ? 'GET' : 'POST', body,
-      headers: { 'x-speakhub-token': this.token, ...(typeof body === 'string' ? { 'content-type': 'application/json' } : {}), ...headers }, signal: AbortSignal.timeout(timeout) })
+    const init: RequestInit & { dispatcher: Agent } = { method: body === undefined ? 'GET' : 'POST', body,
+      headers: { 'x-speakhub-token': this.token, ...(typeof body === 'string' ? { 'content-type': 'application/json' } : {}), ...headers },
+      signal: AbortSignal.timeout(timeout), dispatcher: this.agent }
+    return fetch(this.base + path, init)
   }
   stop(): void {
     this.onStop()
-    this.generation++; this.base = ''; this.startup = undefined
+    this.generation++; this.base = ''; this.startup = undefined; this.rotateAgent()
     const child = this.child; this.child = undefined
     if (!child) return
     this.terminate(child)
+  }
+  private rotateAgent(): void {
+    const previous = this.agent
+    this.agent = new Agent(trainerAgentOptions)
+    void previous.destroy().catch(() => undefined)
   }
   private terminate(child: ChildProcessWithoutNullStreams): void {
     child.stdin.end()

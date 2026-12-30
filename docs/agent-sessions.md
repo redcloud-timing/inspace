@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-30 23:00 +08:00 | DSH（DeepSeek Harness） | 修复长训练请求 TypeError: fetch failed
+
+- 目标／验收标准：定位并修复长视频导入等训练请求报 `TypeError: fetch failed` 的问题，保留现有显式超时和取消语义，不操作真实档案、不升版、不打包、不 push。
+- 完成：根因是 `src/main/trainer-runtime.ts` 使用 Node undici `fetch` 访问本地 Python 服务；默认的 `headersTimeout`/`bodyTimeout` 均为 5 分钟，而 `/api/extract`、`/api/local-audio` 等长任务只在完成后返回 JSON（调用方显式超时 30 分钟），超过 5 分钟即被 undici 以 `HeadersTimeoutError`（`UND_ERR_HEADERS_TIMEOUT`）断开并包装成 `TypeError: fetch failed`。为本地回环请求创建独立 `undici` `Agent`（`headersTimeout: 0`、`bodyTimeout: 0`），仍由每次调用的 `AbortSignal.timeout` 控制总超时；Agent 同时避开环境代理变量。停止、子进程退出或启动失败时销毁旧连接池并换新。新增直接依赖 `undici@6.27.0`（本机离线按锁文件安装），更新 `src/main/trainer-runtime.test.ts` 覆盖禁用隐式超时与显式信号。
+- 验证（命令和日志）：`pnpm exec vitest run src/main/trainer-runtime.test.ts src/main/trainer.test.ts src/main/tts-cache.test.ts` 3 文件 28 项通过；`pnpm lint` 通过；`pnpm test --maxWorkers=2` 69 文件 466 项通过、4 项 gated 跳过；`pnpm build` 通过。Electron 38.8.6 自带 Node 22.22.0 下用延迟 1.5s 的本地 HTTP 服务验证：普通 Agent `headersTimeout: 50` 触发 `HeadersTimeoutError`，`headersTimeout/bodyTimeout: 0` 的请求正常返回 200；`AbortSignal.timeout` 仍能按时取消。
+- 提交：本条所在本地提交（未 push、未打包、未升版）。
+- 未完成／下一步：真实长视频提取或本地音频转写需由用户用实际素材复验；若真实服务卡住，现由调用方显式 30 分钟超时和取消按钮兜底。
+- 注意／线索：旧错误记录见忽略的 `tmp/dec-start-error.log`、`tmp/dev-background-review-error.log`；本轮未触碰 `tmp/dev-profile`。依赖变更后其他机器/CI 需按新的 `pnpm-lock.yaml` 执行 `pnpm install --frozen-lockfile`。
+
 ## 2026-12-30 21:43 +08:00 | Codex | 自然段阅读、Edge 预取和同会话语音陪读
 
 - 目标／验收标准：连续阅读自然段，选句查词，默认只读高亮句。启用预取后提前准备下三句。AI 语音一次启动、默认静音、快捷键讨论当前句，阅读过程不发消息。

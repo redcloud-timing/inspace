@@ -4,11 +4,12 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Agent } from 'undici'
 import { trainerStartupFailure } from './trainer-startup-error'
 
 const mocks = vi.hoisted(() => ({ spawn: vi.fn() }))
 vi.mock('node:child_process', () => ({ spawn: mocks.spawn }))
-import { TrainerRuntime } from './trainer-runtime'
+import { TrainerRuntime, trainerAgentOptions } from './trainer-runtime'
 
 class PythonChild extends EventEmitter {
   stdout = new PassThrough()
@@ -116,5 +117,19 @@ describe('trainer startup failure and recovery', () => {
     const retry = runtime.start()
     expect(children).toHaveLength(2); children[1].stdout.write('{"port":12346}\n')
     await retry
+  })
+  it('disables undici implicit five-minute timeouts for long trainer requests', async () => {
+    const fetcher = vi.fn(async () => new Response('{}'))
+    vi.stubGlobal('fetch', fetcher)
+    const ready = runtime.start()
+    children[0].stdout.write('{"port":12345}\n')
+    await ready
+    await runtime.request('/api/capabilities')
+    expect(trainerAgentOptions).toEqual({ headersTimeout: 0, bodyTimeout: 0 })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    const [url, init] = fetcher.mock.calls.at(-1) as unknown as [string, RequestInit & { dispatcher?: unknown }]
+    expect(url).toBe('http://127.0.0.1:12345/api/capabilities')
+    expect(init.dispatcher).toBeInstanceOf(Agent)
+    expect(init.signal).toBeInstanceOf(AbortSignal)
   })
 })
