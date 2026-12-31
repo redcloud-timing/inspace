@@ -84,6 +84,14 @@ it('persists a multi-sentence reading unit and rejects an out-of-range end', asy
   expect(() => store.progress({ ...at, unitEnd: 99 })).toThrow(/精读单元/)
 })
 
+it('persists reader appearance and playback mode alongside the reading position', async () => {
+  const book = await store.importEpub(await epub())
+  const appearance = { theme: 'night' as const, font: 'sans' as const, fontSize: 25, lineHeight: 2 }
+  store.progress({ ...book.progress, appearance, playback: 'loop' })
+  expect(new BookStore(root).list()[0].progress).toMatchObject({ appearance, playback: 'loop' })
+  expect(() => store.progress({ ...book.progress, appearance: { ...appearance, fontSize: 99 } })).toThrow()
+})
+
 it('rejects encrypted text and broken files without a partial import', async () => {
   await expect(store.importEpub(await epub(3, undefined, 'O/other%20text.xhtml'))).rejects.toThrow(/加密/)
   const file = join(root, 'bad.epub')

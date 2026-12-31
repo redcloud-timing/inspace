@@ -781,7 +781,7 @@ function installIpc(): void {
   handle('books:start-voice', (_event, at) => {
     if (activeSession || transferBusy || ['starting', 'ending'].includes(practiceController.lifecycle)) throw new Error('请先结束当前对话。')
     const source = books.source(at)
-    return practiceController.start(async signal => {
+    return startPracticeWithSubtitles(() => practiceController.start(async signal => {
       startingBookVoice = signal
       activeSource = 'chatgpt-web'
       activeMode = 'voice'
@@ -791,7 +791,7 @@ function installIpc(): void {
       try {
         return await prepareWebPractice('语音精读 · ' + source.title.slice(0, 60), undefined, 'light', 'voice', undefined, bookVoiceOpening, signal, [], undefined, voice)
       } finally { if (startingBookVoice === signal) startingBookVoice = undefined }
-    }, () => undefined)
+    }, () => undefined), showOverlay, reportSubtitleVisibilityError)
   })
   const currentVoice = (id: unknown) => {
     if (!bookSession?.voice || bookSession.id !== id || activeSession?.id !== id) throw new Error('书籍语音讨论已结束。')

@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-31 09:31 +08:00 | DSH（DeepSeek Harness） | 类阅读器精读界面、分页与语音字幕
+
+- 目标／验收标准：按用户确认的交互改造精读页：允许跨自然段组成精读单元；语音分连续播放与单句循环；点击任意句跳到该句播放，去掉上一句/下一句按钮；连续滚动阅读但提供页码与输入跳页；像常规阅读软件一样支持背景、字体、字号、行距；语音陪读开启后显示对话字幕并可切换；保留既有精读单元、预取、盲听、词典、收藏和自动静音。不操作真实账号或 `tmp/dev-profile`，不升版、打包或 push。
+- 完成：`src/shared/books.ts` 增加可选的每本书 `appearance` 与 `playback` 及对应书名、主题、字体 Zod 校验，`book-store.test.ts` 验证外观/播放方式随进度保存且非法字号被拒绝。`src/renderer/BookReader.tsx` 重写正文为贯穿本章的连续滚动阅读器，以视口高度划分页并用页码输入和上下页跳转；保留当前精读单元高亮和跨段合并工具；新增 `Aa` 外观面板（4 主题、3 字体、字号与行距步进）并在修改外观时只保存进度、不停止朗读；播放条改为连续/单句循环切换，连续模式逐句自动推进，循环模式重复当前句，点击正文句子会立即从该句播放；删除上一句/下一句按钮。`src/renderer/books.css` 重写为弹性全高阅读布局、四套主题、响应式面板与底部控制区。`src/main/index.ts` 的 `books:start-voice` 使用 `startPracticeWithSubtitles`，`PracticeApp.tsx` 向书页透传字幕显隐与切换回调，使语音陪读启动后显示悬浮字幕并能在阅读器内切换。`BookReader.test.tsx` 重写为 12 项覆盖连续/循环、跨章、单元、页面测量跳转、外观保存、查词、预取与语音字幕的回归。
+- 验证（命令和日志）：`pnpm exec vitest run src/main/book-store.test.ts` 13/13；`pnpm exec vitest run src/renderer/BookReader.test.tsx` 12/12；`pnpm test` 72 文件／488 项通过、4 项 gated 跳过；`pnpm lint`、`pnpm build` 通过。`git diff --check` 通过。
+- 提交：本条目所在的本地提交（未 push、未打包、未升版）。
+- 未完成／下一步：尚未在真实 ChatGPT 账号或真实 Electron 窗口中进行人工验收；需要确认悬浮字幕显示时序、真实语音页对位置更新和自动静音的响应，以及新阅读器在 1000px / 700px 与低高度窗口下的观感。修改外观、播放方式或点击句子时仍会保持既有语音静音保护。
+- 注意／线索：本次未操作真实登录、学习档案或 `tmp/dev-profile`；自动化测试使用 jsdom 与假 TTS，不验证真实网页选择器和 Edge 在线时序。旧进度没有 `appearance`/`playback` 时回退默认米白衬线 22px 与连续播放；`BooksApi` 已无独立文字讨论接口。
+
 ## 2026-12-31 09:12 +08:00 | DSH（DeepSeek Harness） | 精读单元与语音单次开麦自动静音
 
 - 目标／验收标准：允许跨自然段组成连续精读单元；语音陪读保留同一场会话，但每次提问单独开麦、ChatGPT 答完就自动静音；保留已提供的书文上下文避免重复发送，不操作真实账号或 `tmp/dev-profile`，不升版、打包或 push。
