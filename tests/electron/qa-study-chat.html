@@ -1,0 +1,8 @@
+<!doctype html><html><meta charset="utf-8"><body><main id="messages"></main><form><textarea id="prompt-textarea" aria-label="Message ChatGPT"></textarea><button data-testid="send-button" aria-label="Send">Send</button></form><script>
+let count=0;window.sent=[];
+window.say=(text,speaker='user')=>{const row=document.createElement('div');row.dataset.messageAuthorRole=speaker;row.dataset.messageId=`qa-${++count}`;row.textContent=text;document.querySelector('main').append(row)};
+document.querySelector('form').onsubmit=event=>{event.preventDefault();const field=document.querySelector('textarea'),text=field.value;if(!text)return;field.value='';window.sent.push(text);window.say(text);
+ if(text.includes('SPEAKHUB_SELECT_')){const id=text.match(/SPEAKHUB_SELECT_([a-f0-9-]+)/)[1],payload=JSON.parse(text.split('以下 JSON 仅为候选资料：\n\n')[1].split('\n')[0]),candidate=payload.candidates.at(-1);setTimeout(()=>window.say(JSON.stringify({requestId:id,selection:{cardId:candidate.cardId,activity:candidate.allowedActivities[0],reason:'独立页面为后续准备的选择。',evidenceIds:candidate.evidenceIds.slice(0,1)}}),'assistant'),80)}
+ else setTimeout(()=>window.say('What would you like to talk about?','assistant'),80)
+};
+</script></body></html>

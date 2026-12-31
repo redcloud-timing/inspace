@@ -1,6 +1,7 @@
 """Offline checks of the real server and extraction boundaries; no account required."""
 import io
 import array
+import importlib.util
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -357,9 +358,15 @@ class BackendTests(unittest.TestCase):
             self.assertIn(expected, message)
             self.assertNotIn('secret', message)
 
+    @unittest.skipUnless(all(importlib.util.find_spec(name) for name in ('torch', 'torchaudio', 'faster_whisper')),
+                         'the HTTP service smoke test requires the bundled trainer runtime')
     def test_service_does_not_expose_source_or_credentials(self):
         token = 'test-token'
-        proc = subprocess.Popen([sys.executable, '-u', str(Path(__file__).with_name('server.py'))], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env={**os.environ, 'SPEAKHUB_TRAINER_TOKEN': token})
+        source = Path(__file__).parent
+        # The embedded test runtime lives in tmp/win-trainer, one level away
+        # from server.py; make the module directory importable explicitly.
+        bootstrap = 'import runpy, sys; sys.path.insert(0, sys.argv[1]); runpy.run_path(sys.argv[2], run_name="__main__")'
+        proc = subprocess.Popen([sys.executable, '-u', '-c', bootstrap, str(source), str(source / 'server.py')], cwd=str(source), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env={**os.environ, 'SPEAKHUB_TRAINER_TOKEN': token})
         try:
             port = json.loads(proc.stdout.readline())['port']; base = f'http://127.0.0.1:{port}'
             for _ in range(100):

@@ -1,0 +1,38 @@
+<!doctype html><html><head><meta charset="utf-8"><style>body{font:16px sans-serif;padding:20px}button,textarea{padding:12px;margin:8px}textarea{width:80%}</style></head><body>
+<nav><a data-thread-title href="https://chatgpt.com/c/11111111-1111-4111-8111-111111111111">QA video companion</a></nav><main id="messages"></main>
+<form id="composer"><textarea id="prompt-textarea" aria-label="Message ChatGPT"></textarea><button type="submit" data-testid="send-button" aria-label="Send">Send</button></form>
+<button type="button" data-testid="voice-mode-button" aria-label="Start voice">Voice</button><button type="button" data-testid="end-voice-button" aria-label="End voice" hidden>End voice</button>
+<script>
+let count=0,voiceClicks=0;window.sent=[];const layout=new URL(location.href).searchParams.get('layout');
+window.say=(text,speaker='user')=>{const el=document.createElement(layout==='turns'?'article':'div');if(layout==='turns'){el.setAttribute('data-testid',`conversation-turn-${++count}`);el.setAttribute('data-turn',speaker)}else if(layout!=='unreadable'||speaker==='user'){el.setAttribute('data-message-author-role',speaker);el.setAttribute('data-message-id',`qa-${++count}`)}el.textContent=text;document.getElementById('messages').append(el)};
+document.getElementById('composer').onsubmit=event=>{event.preventDefault();const field=document.getElementById('prompt-textarea'),text=field.value;if(!text)return;field.value='';window.sent.push(text);window.say(text);if(layout!=='browser-check')setTimeout(()=>window.say(text.includes('继续同一场')||text.includes('接下来进行到')?'What is one small change you could make today?':"What's one thing you would like to make more time for?",'assistant'),80)};
+document.querySelector('[data-testid="voice-mode-button"]').onclick=async()=>{if(layout==='browser-check'){document.body.insertAdjacentHTML('beforeend','<h1>无法加载你的账户</h1><h2>浏览器检查未能完成。请重新加载此页面重试</h2>');return}if(layout==='retry'&&++voiceClicks===1)return;window.qaStream=await navigator.mediaDevices.getUserMedia({audio:true});document.querySelector('[data-testid="end-voice-button"]').hidden=false;document.querySelector('[data-testid="voice-mode-button"]').hidden=true};
+document.querySelector('[data-testid="end-voice-button"]').onclick=()=>{window.qaStream?.getTracks().forEach(t=>t.stop());document.querySelector('[data-testid="end-voice-button"]').hidden=true;document.querySelector('[data-testid="voice-mode-button"]').hidden=false};
+
+const submit = document.getElementById('composer');
+const voice = document.querySelector('[data-testid="voice-mode-button"]');
+const startVoice = voice.onclick;
+window.qaRetries = 0;
+submit.onsubmit = event => {
+  event.preventDefault();
+  const field = document.getElementById('prompt-textarea');
+  const prompt = field.value;
+  window.sent.push(prompt);
+  window.say(prompt);
+  field.value = '';
+  const error = document.createElement('article');
+  error.dataset.turn = 'assistant';
+  error.innerHTML = '<div><p>你的账户已切换。请重新发送消息</p><button>重试</button></div>';
+  error.querySelector('button').onclick = () => {
+    window.qaRetries++;
+    if (layout === 'persistent') return;
+    error.remove();
+    window.say('Ready to read together.', 'assistant');
+  };
+  document.querySelector('#messages').append(error);
+};
+voice.onclick = async () => {
+  if (window.qaRetries !== 1 || document.querySelector('article[data-turn="assistant"]')) throw Error('Voice started before retry completed');
+  await startVoice();
+};
+</script></body></html>

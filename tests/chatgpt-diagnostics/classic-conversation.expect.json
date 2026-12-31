@@ -1,0 +1,8 @@
+{
+  "messages": [
+    { "sourceMessageId": "m-user", "speaker": "user", "text": "Hello there" },
+    { "sourceMessageId": "m-assistant", "speaker": "assistant", "text": "Hi! Let us practice." }
+  ],
+  "controls": { "composer": true, "send": true, "stop": false, "voice": true, "endVoice": false },
+  "warnings": []
+}

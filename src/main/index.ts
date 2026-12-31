@@ -47,7 +47,7 @@ import { buildPracticePrompt, parsePracticeProfile } from './practice-profile'
 import { practicePreferencesSchema } from '../shared/practice-options'
 import { buildPracticeStartPrompt } from '../shared/practice-start-prompt'
 import { DiagnosticLog } from './diagnostic-log'
-import { fitSubtitleBounds, resizeBounds, subtitleBounds, subtitleHeight, subtitleMinimumHeight, type ResizeDirection } from './window-layout'
+import { SubtitleOverlay } from './subtitle-overlay'
 import { UpdateService } from './update-service'
 import { launchInstallerAndQuit } from './installer-launcher'
 import { activateExistingWindow } from './window-activation'
@@ -58,13 +58,11 @@ import type { AutomationStatus, ConnectionState, CorrectionStrength, MicrophoneG
 const CHATGPT_URL = 'https://chatgpt.com/'
 const CONNECTION_WIDTH = 420
 const WEB_PRACTICE_PARTITION = 'persist:speaksub-chatgpt'
-const OVERLAY_BOUNDS_PERSIST_DELAY_MS = 120
 
 let mainWindow: BrowserWindow | undefined
 let chatHostView: WebContentsView | undefined
 let chatBackgroundWindow: BaseWindow | undefined
-let overlayWindow: BrowserWindow | undefined
-let overlayBoundsPersistenceTimer: ReturnType<typeof setTimeout> | undefined
+let subtitleOverlay: SubtitleOverlay
 let adapter: SourceAdapter | undefined
 let chatgptAutomation: ChatGPTAutomation | undefined
 let store: SpeakSubStore
@@ -89,7 +87,6 @@ const microphoneRequests = new Map<string, { resolve: () => void; reject: (error
 let updateService: UpdateService
 const reviewQueue = new ReviewQueue()
 let reviewShutdown = false
-let subtitle: SubtitlePreferences = defaultSubtitlePreferences
 let connection: ConnectionState = { ready: false, pageVisible: true, activeProvider: 'chatgpt-web', providers: { 'chatgpt-web': false } }
 let automationStatus: AutomationStatus = { phase: 'idle', message: 'Ready to practice.' }
 let studioBounds: Electron.Rectangle
@@ -149,9 +146,9 @@ function preloadPath(): string { return join(__dirname, '../preload/preload.js')
 function chatgptMicrophonePreloadPath(): string { return join(__dirname, '../preload/chatgpt-microphone.js') }
 function chatgptBrowserProfileDirectory(): string { return join(app.getPath('userData'), 'chatgpt-login-browser') }
 function developmentAppIconPath(): string | undefined { return app.isPackaged ? undefined : join(app.getAppPath(), 'resources', 'app-icon-rounded.ico') }
-function broadcast(channel: string, payload: unknown): void { for (const window of [mainWindow, overlayWindow]) if (window && !window.isDestroyed()) window.webContents.send(channel, payload) }
+function broadcast(channel: string, payload: unknown): void { for (const window of [mainWindow, subtitleOverlay?.rootWindow]) if (window && !window.isDestroyed()) window.webContents.send(channel, payload) }
 function microphoneGateState(): MicrophoneGateState { return microphoneGate.state(Boolean(activeSession), activeMode, microphoneShortcut) }
-function state() { return { session: activeSession, settings: subtitle, events, connection, automation: automationStatus, source: activeSource, mode: activeMode, lifecycle: practiceController.lifecycle, microphone: microphoneGateState() } }
+function state() { return { session: activeSession, settings: subtitleOverlay.settings, events, connection, automation: automationStatus, source: activeSource, mode: activeMode, lifecycle: practiceController.lifecycle, microphone: microphoneGateState() } }
 function announceAutomation(status: AutomationStatus): void { automationStatus = status; diagnostics?.write('automation', { phase: status.phase, recoverable: status.recoverable }); broadcast('automation:status', status) }
 function announceConnection(): void { broadcast('connection:state', connection) }
 function announceMicrophone(): void { broadcast('microphone:state', microphoneGateState()) }
@@ -332,49 +329,19 @@ function createMainWindow(): void {
   mainWindow.removeMenu(); mainWindow.loadURL(rendererUrl('index.html'))
   mainWindow.on('move', () => { studioBounds = mainWindow!.getBounds() })
   mainWindow.on('resize', () => { studioBounds = mainWindow!.getBounds(); layoutChatHostView() })
-  mainWindow.on('restore', applyWindowMode); mainWindow.on('closed', () => { reviewShutdown = true; closeChatGPTReviewWindows(); studySelector?.cancelAll(); adapter?.stop(); adapter = undefined; chatHostView?.webContents.close(); chatHostView = undefined; chatgptAutomation = undefined; chatBackgroundWindow?.destroy(); chatBackgroundWindow = undefined; overlayWindow?.close() })
+  mainWindow.on('restore', applyWindowMode); mainWindow.on('closed', () => { reviewShutdown = true; closeChatGPTReviewWindows(); studySelector?.cancelAll(); adapter?.stop(); adapter = undefined; chatHostView?.webContents.close(); chatHostView = undefined; chatgptAutomation = undefined; chatBackgroundWindow?.destroy(); chatBackgroundWindow = undefined; subtitleOverlay?.close() })
 }
 
 function createOverlayWindow(): void {
-  const bounds = subtitleBounds(screen.getPrimaryDisplay().workArea, undefined, subtitleHeight(subtitle.fontSize, subtitle.maxLines))
-  overlayWindow = new BrowserWindow({ ...bounds, transparent: true, frame: false, alwaysOnTop: true, resizable: false, minWidth: 320, minHeight: 100, skipTaskbar: true, hasShadow: false, webPreferences: { preload: preloadPath(), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } })
-  overlayWindow.setAlwaysOnTop(true, 'pop-up-menu'); overlayWindow.loadURL(rendererUrl('overlay.html')); overlayWindow.hide(); overlayWindow.webContents.once('did-finish-load', () => setOverlayInteractive(false)); overlayWindow.on('moved', scheduleOverlayBoundsPersistence); overlayWindow.on('resized', scheduleOverlayBoundsPersistence); overlayWindow.on('close', persistOverlayBounds)
+  subtitleOverlay.create()
 }
-
-function scheduleOverlayBoundsPersistence(): void {
-  if (overlayBoundsPersistenceTimer) clearTimeout(overlayBoundsPersistenceTimer)
-  overlayBoundsPersistenceTimer = setTimeout(() => { overlayBoundsPersistenceTimer = undefined; persistOverlayBounds() }, OVERLAY_BOUNDS_PERSIST_DELAY_MS)
-}
-function persistOverlayBounds(): void {
-  if (overlayBoundsPersistenceTimer) { clearTimeout(overlayBoundsPersistenceTimer); overlayBoundsPersistenceTimer = undefined }
-  if (!overlayWindow || overlayWindow.isDestroyed() || subtitle.locked || !subtitle.visible) return
-  subtitle = { ...subtitle, bounds: overlayWindow.getBounds() }; persistSubtitle(); broadcast('subtitle:settings', subtitle)
-}
-function setOverlayInteractive(interactive: boolean): void { overlayWindow?.setIgnoreMouseEvents(!interactive, { forward: true }) }
-function persistSubtitle(): void { appSettings?.saveSubtitle(subtitle) }
+function setOverlayInteractive(interactive: boolean): void { subtitleOverlay.setInteractive(interactive) }
 function showOverlay(): SubtitlePreferences {
-  if (overlayWindow) {
-    const current = subtitle.bounds ?? overlayWindow.getBounds()
-    const bounds = fitSubtitleBounds(current, screen.getDisplayMatching(current).workArea)
-    overlayWindow.setBounds(bounds)
-    subtitle = { ...subtitle, bounds }
-    setOverlayInteractive(false)
-    overlayWindow.show()
-    overlayWindow.moveTop()
-    mainWindow?.focus()
-  }
-  subtitle = { ...subtitle, visible: true }
-  persistSubtitle()
-  broadcast('subtitle:settings', subtitle)
-  return subtitle
+  const shown = subtitleOverlay.show()
+  if (shown.visible) mainWindow?.focus()
+  return shown
 }
-function hideOverlay(): SubtitlePreferences {
-  subtitle = { ...subtitle, visible: false }
-  overlayWindow?.hide()
-  persistSubtitle()
-  broadcast('subtitle:settings', subtitle)
-  return subtitle
-}
+function hideOverlay(): SubtitlePreferences { return subtitleOverlay.hide() }
 function reportSubtitleVisibilityError(error: unknown): void {
   diagnostics?.write('subtitle-visibility', { error: error instanceof Error ? error.name : 'unknown' })
 }
@@ -643,7 +610,7 @@ async function generateArchivedReview(sessionId: string, afterArchive?: Promise<
 function installIpc(): void {
   const handle: typeof ipcMain.handle = (name, action) => ipcMain.handle(name, (event, ...args) => {
     if (name.startsWith('books:') && (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame)) throw new Error('请在主窗口使用书籍精读。')
-    if ((name.startsWith('companion:') || name.startsWith('subtitle:')) && ((event.sender !== mainWindow?.webContents && event.sender !== overlayWindow?.webContents) || event.senderFrame !== event.sender.mainFrame)) throw new Error('该接口只允许应用窗口使用。')
+    if ((name.startsWith('companion:') || name.startsWith('subtitle:')) && ((event.sender !== mainWindow?.webContents && event.sender !== subtitleOverlay?.webContents) || event.senderFrame !== event.sender.mainFrame)) throw new Error('该接口只允许应用窗口使用。')
     if (transferBusy && !name.startsWith('window:') && !name.startsWith('app:')) throw new Error('数据迁移正在处理，请稍后再操作。')
     return action(event, ...args)
   })
@@ -908,24 +875,12 @@ function installIpc(): void {
     return result
   }, hideOverlay, reportSubtitleVisibilityError))
   handle('subtitle:update', (_event, input: Partial<SubtitlePreferences>) => {
-    const wasLocked = subtitle.locked
-    const wasVisible = subtitle.visible
-    subtitle = parseSubtitleUpdate(subtitle, input)
-    if (overlayWindow && subtitle.bounds && subtitle.bounds.height < subtitleMinimumHeight(subtitle.fontSize)) {
-      subtitle = { ...subtitle, bounds: fitSubtitleBounds({ ...subtitle.bounds, height: subtitleMinimumHeight(subtitle.fontSize) }, screen.getDisplayMatching(subtitle.bounds).workArea) }
-      overlayWindow.setBounds(subtitle.bounds!)
-    }
-    if (wasLocked !== subtitle.locked) setOverlayInteractive(false)
-    if (!wasVisible && subtitle.visible) return showOverlay()
-    if (wasVisible && !subtitle.visible) return hideOverlay()
-    persistSubtitle()
-    broadcast('subtitle:settings', subtitle)
-    return subtitle
+    return subtitleOverlay.update(input)
   })
-  handle('subtitle:toggle', () => subtitle.visible ? hideOverlay() : showOverlay())
+  handle('subtitle:toggle', () => subtitleOverlay.settings.visible ? hideOverlay() : showOverlay())
   handle('subtitle:wallpaper', async () => {
     const selected = await dialog.showOpenDialog({ title: '选择字幕壁纸', properties: ['openFile'], filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] })
-    if (selected.canceled || !selected.filePaths[0]) return subtitle
+    if (selected.canceled || !selected.filePaths[0]) return subtitleOverlay.settings
     const id = wallpapers.import(selected.filePaths[0], bytes => {
       let image = nativeImage.createFromBuffer(bytes)
       if (image.isEmpty()) throw new Error('无法读取这张图片，请选择 PNG、JPG 或 WebP。')
@@ -934,14 +889,14 @@ function installIpc(): void {
       if (Math.max(size.width, size.height) > 3840) image = image.resize(size.width >= size.height ? { width: 3840 } : { height: 3840 })
       return image.toPNG()
     })
-    subtitle = parseSubtitleUpdate(subtitle, { wallpaper: { id, position: 50, shade: .35, blur: 2, opacity: 1 }, lineOpacity: subtitle.lineOpacity ?? .72 })
-    persistSubtitle(); broadcast('subtitle:settings', subtitle); return subtitle
+    const next = subtitleOverlay.replace(parseSubtitleUpdate(subtitleOverlay.settings, { wallpaper: { id, position: 50, shade: .35, blur: 2, opacity: 1 }, lineOpacity: subtitleOverlay.settings.lineOpacity ?? .72 }))
+    broadcast('subtitle:settings', next); return next
   })
   handle('subtitle:interactive', (_event, interactive: boolean) => setOverlayInteractive(z.boolean().parse(interactive)))
-  handle('subtitle:move', (_event, origin, deltaX: number, deltaY: number) => { const parsedOrigin = z.object({ x: z.number(), y: z.number(), width: z.number().min(320), height: z.number().min(100) }).parse(origin); const dx = z.number().min(-10_000).max(10_000).parse(deltaX); const dy = z.number().min(-10_000).max(10_000).parse(deltaY); if (!overlayWindow || subtitle.locked) return subtitle; const bounds = { ...parsedOrigin, x: parsedOrigin.x + dx, y: parsedOrigin.y + dy }; overlayWindow.setBounds(bounds); subtitle = { ...subtitle, bounds: overlayWindow.getBounds() }; broadcast('subtitle:settings', subtitle); scheduleOverlayBoundsPersistence(); return subtitle })
-  handle('subtitle:resize', (_event, direction: ResizeDirection, origin, deltaX: number, deltaY: number) => { const parsedDirection = z.enum(['top', 'right', 'bottom', 'left', 'top-left', 'top-right', 'bottom-left', 'bottom-right']).parse(direction); const parsedOrigin = z.object({ x: z.number(), y: z.number(), width: z.number().min(320), height: z.number().min(100) }).parse(origin); const dx = z.number().min(-10_000).max(10_000).parse(deltaX); const dy = z.number().min(-10_000).max(10_000).parse(deltaY); if (!overlayWindow || subtitle.locked) return subtitle; const bounds = fitSubtitleBounds(resizeBounds(parsedOrigin, parsedDirection, dx, dy, 320, subtitleMinimumHeight(subtitle.fontSize)), screen.getDisplayMatching(parsedOrigin).workArea); overlayWindow.setBounds(bounds); subtitle = { ...subtitle, bounds: overlayWindow.getBounds() }; broadcast('subtitle:settings', subtitle); scheduleOverlayBoundsPersistence(); return subtitle })
+  handle('subtitle:move', (_event, origin, deltaX: number, deltaY: number) => { const parsedOrigin = z.object({ x: z.number(), y: z.number(), width: z.number().min(320), height: z.number().min(100) }).parse(origin); const dx = z.number().min(-10_000).max(10_000).parse(deltaX); const dy = z.number().min(-10_000).max(10_000).parse(deltaY); return subtitleOverlay.move(parsedOrigin, dx, dy) })
+  handle('subtitle:resize', (_event, direction, origin, deltaX: number, deltaY: number) => { const parsedDirection = z.enum(['top', 'right', 'bottom', 'left', 'top-left', 'top-right', 'bottom-left', 'bottom-right']).parse(direction); const parsedOrigin = z.object({ x: z.number(), y: z.number(), width: z.number().min(320), height: z.number().min(100) }).parse(origin); const dx = z.number().min(-10_000).max(10_000).parse(deltaX); const dy = z.number().min(-10_000).max(10_000).parse(deltaY); return subtitleOverlay.resize(parsedDirection, parsedOrigin, dx, dy) })
   handle('learning:lookup', (_event, selection: string, sentence?: string) => learning.lookup(z.string().trim().min(1).max(500).parse(selection), sentence ? z.string().max(10_000).parse(sentence) : undefined))
-  const dictionaryWindow = (event: Electron.IpcMainInvokeEvent): boolean => (event.sender === mainWindow?.webContents || event.sender === overlayWindow?.webContents) && event.senderFrame === event.sender.mainFrame
+  const dictionaryWindow = (event: Electron.IpcMainInvokeEvent): boolean => (event.sender === mainWindow?.webContents || event.sender === subtitleOverlay?.webContents) && event.senderFrame === event.sender.mainFrame
   handle('dictionary:lookup', (event, query: string, sentence?: string) => {
     if (!dictionaryWindow(event)) throw new Error('该接口只允许应用窗口使用。')
     return learning.lookupDictionary(z.string().trim().min(1).max(500).parse(query), sentence ? z.string().max(10_000).parse(sentence) : undefined)
@@ -983,7 +938,7 @@ function installIpc(): void {
     return shell.openExternal(DICTIONARY_RELEASES_URL)
   })
   handle('annotation:save', (event, input) => {
-    if ((event.sender !== mainWindow?.webContents && event.sender !== overlayWindow?.webContents) || event.senderFrame !== event.sender.mainFrame) throw new Error('请在应用正文中添加批注。')
+    if ((event.sender !== mainWindow?.webContents && event.sender !== subtitleOverlay?.webContents) || event.senderFrame !== event.sender.mainFrame) throw new Error('请在应用正文中添加批注。')
     const card = saveTextAnnotation(input, store, trainerStore, activeSession?.id)
     syncStudyCards()
     return card
@@ -1061,7 +1016,7 @@ function installIpc(): void {
     clipboard.writeText('1091142340')
     return '1091142340'
   })
-  handle('data:clear', async () => { if (importingBook || activeSession || reviewQueue.busy || trainerService?.isBusy) throw new Error('请先结束当前练习或取消训练处理，再清除数据。'); const clearingAudio = trainerService.audioCache.clear(); trainerService.runtime.stop(); await clearingAudio; books.clear(); trainerStore.clear(); store.clear(); appSettings.clear(); subtitle = defaultSubtitlePreferences; events = []; practiceController.reset(); broadcast('subtitle:settings', subtitle); return setConnection(appSettings.connection('chatgpt-web', true)) })
+    handle('data:clear', async () => { if (importingBook || activeSession || reviewQueue.busy || trainerService?.isBusy) throw new Error('请先结束当前练习或取消训练处理，再清除数据。'); const clearingAudio = trainerService.audioCache.clear(); trainerService.runtime.stop(); await clearingAudio; books.clear(); trainerStore.clear(); store.clear(); appSettings.clear(); subtitleOverlay.replace(defaultSubtitlePreferences); events = []; practiceController.reset(); return setConnection(appSettings.connection('chatgpt-web', true)) })
 }
 
 protocol.registerSchemesAsPrivileged(['speakhub-media', 'speakhub-wallpaper'].map(scheme => ({ scheme, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } })))
@@ -1077,7 +1032,7 @@ if (!hasSingleInstanceLock) {
 
   void app.whenReady().then(() => {
     const workArea = screen.getPrimaryDisplay().workArea; studioBounds = { x: Math.round(workArea.x + (workArea.width - Math.min(1320, workArea.width)) / 2), y: Math.round(workArea.y + (workArea.height - Math.min(860, workArea.height)) / 2), width: Math.min(1320, workArea.width), height: Math.min(860, workArea.height) }
-    const userData = app.getPath('userData'); diagnostics = new DiagnosticLog(join(userData, 'speaksub-diagnostics.jsonl')); appSettings = new AppSettingsStore(join(userData, 'app-settings.json')); updateService = new UpdateService({ currentVersion: app.getVersion(), downloadDirectory: join(userData, 'updates', 'downloads'), fetcher: (input, init) => net.fetch(input instanceof URL ? input.toString() : input, init), openPath: (filePath) => launchInstallerAndQuit(filePath, { quit: () => app.quit() }), openExternal: (url) => shell.openExternal(url) }); try { microphoneShortcut = normalizeMicrophoneShortcut(appSettings.microphoneShortcut()) } catch { microphoneShortcut = defaultMicrophoneShortcut; appSettings.setMicrophoneShortcut(microphoneShortcut) } connection = appSettings.connection('chatgpt-web', false); subtitle = appSettings.readSubtitle()
+    const userData = app.getPath('userData'); diagnostics = new DiagnosticLog(join(userData, 'speaksub-diagnostics.jsonl')); appSettings = new AppSettingsStore(join(userData, 'app-settings.json')); subtitleOverlay = new SubtitleOverlay({ initial: appSettings.readSubtitle(), preloadPath: preloadPath(), rendererUrl: rendererUrl('overlay.html'), persist: settings => appSettings.saveSubtitle(settings), broadcast }); updateService = new UpdateService({ currentVersion: app.getVersion(), downloadDirectory: join(userData, 'updates', 'downloads'), fetcher: (input, init) => net.fetch(input instanceof URL ? input.toString() : input, init), openPath: (filePath) => launchInstallerAndQuit(filePath, { quit: () => app.quit() }), openExternal: (url) => shell.openExternal(url) }); try { microphoneShortcut = normalizeMicrophoneShortcut(appSettings.microphoneShortcut()) } catch { microphoneShortcut = defaultMicrophoneShortcut; appSettings.setMicrophoneShortcut(microphoneShortcut) } connection = appSettings.connection('chatgpt-web', false)
     methodology = new MethodologyStore(join(userData, 'methodology-library.json'))
     selectorSettings = new StudySelectorSettings(join(userData,'study-selector-settings.json'),{
       encrypt:value=>{if(!safeStorage.isEncryptionAvailable())throw new Error('系统加密不可用，密钥未保存。');return safeStorage.encryptString(value)},
@@ -1136,7 +1091,7 @@ if (!hasSingleInstanceLock) {
       },
       changed: value => broadcast('companion:state', value)
     })
-    const showPersistedOverlay = subtitle.visible
+    const showPersistedOverlay = subtitleOverlay.settings.visible
     try { registerMicrophoneShortcut(microphoneShortcut) } catch (error) { microphoneShortcutError = error instanceof Error ? error.message : 'The saved microphone shortcut is unavailable.' }
     createMainWindow(); createChatHostView(); createOverlayWindow(); installIpc(); applyWindowMode(); if (microphoneShortcutError) announceAutomation({ phase: 'failed', message: microphoneShortcutError, recoverable: true }); if (showPersistedOverlay) showOverlay()
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) { reviewShutdown = false; createMainWindow(); createChatHostView(); createOverlayWindow(); applyWindowMode() } })

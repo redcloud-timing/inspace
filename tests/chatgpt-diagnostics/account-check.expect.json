@@ -1,0 +1,5 @@
+{
+  "messages": [],
+  "controls": { "composer": false, "send": false, "stop": false, "voice": false, "endVoice": false },
+  "warnings": ["no-readable-messages", "no-composer", "account-or-browser-check"]
+}

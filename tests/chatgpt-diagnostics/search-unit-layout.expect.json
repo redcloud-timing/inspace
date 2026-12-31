@@ -1,0 +1,8 @@
+{
+  "messages": [
+    { "sourceMessageId": "u-1", "speaker": "user", "text": "What is a glacier?" },
+    { "sourceMessageId": "a-1", "speaker": "assistant", "text": "A glacier is a slow-moving mass of ice." }
+  ],
+  "controls": { "composer": true, "send": false, "stop": false, "voice": false, "endVoice": false },
+  "warnings": []
+}

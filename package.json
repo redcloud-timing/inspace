@@ -22,6 +22,9 @@
     "package:win": "py -3.11 scripts/build-trainer.py && pnpm build && electron-builder --win --x64 --publish never",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:trainer": "node scripts/test-trainer.mjs",
+    "test:qa": "node tests/electron/run.cjs && pnpm diagnose:chatgpt",
+    "diagnose:chatgpt": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/replay-chatgpt-diagnostics.mjs",
     "lint": "tsc --noEmit"
   },
   "build": {
@@ -35,6 +38,10 @@
       "out/**",
       "resources/dictionaries/**",
       "package.json"
+    ],
+    "electronLanguages": [
+      "en-US",
+      "zh-CN"
     ],
     "win": {
       "target": [
@@ -53,7 +60,7 @@
       "shortcutName": "inspace",
       "artifactName": "inspace-${version}-Setup.${ext}"
     },
-    "compression": "normal",
+    "compression": "maximum",
     "extraResources": [
       {
         "from": "resources/trainer",
@@ -74,7 +81,8 @@
           "!**/__pycache__/**",
           "!**/*.pyc",
           "!**/*.lib",
-          "!Lib/site-packages/torch/include/**"
+          "!Lib/site-packages/torch/include/**",
+          "!Lib/site-packages/torch/test/**"
         ]
       },
       {
@@ -106,6 +114,7 @@
     "electron-builder": "^26.0.12",
     "electron-vite": "^4.0.0",
     "jsdom": "^27.0.0",
+    "playwright-core": "1.62.1",
     "typescript": "^5.9.2",
     "vite": "^7.1.7",
     "vitest": "^3.2.4"
