@@ -124,7 +124,6 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
     if (voiceId) void api().audio(voiceId, false, true).catch(e => setError(userFacingError(e)))
   }
   const show = (next: Page) => {
-    pauseReadingAudio()
     setPage(next)
     setSaved(false)
     setJumping(false)
@@ -180,7 +179,9 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
     if (!voiceId) return action()
     const token = version.current
     void run(async () => {
-      await api().audio(voiceId, false, true)
+      await api().mute(voiceId)
+      await api().audio(voiceId, false)
+      setAiVoicePreference({ id: voiceId, enabled: false })
       if (token === version.current) action()
     })
   }
@@ -344,7 +345,6 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
   const toggleBlind = () => {
     if (busy) return
     stop()
-    pauseReadingAudio()
     setMode(mode === 'blind' ? 'read' : 'blind')
     setReveal(false)
     setLookup('')
@@ -363,10 +363,23 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
   }
   const select = (i: number, term?: string) => {
     if (busy) return
+    const next = position(page, i)
+    if (voiceId) {
+      stop()
+      if (term) {
+        const inside = i >= index && i <= end
+        if (!inside) show(next)
+        lookupAt.current = i
+        setLookup(term)
+      } else {
+        show(next)
+      }
+      syncContext(next)
+      return
+    }
     if (term) {
       stop()
       const inside = i >= index && i <= end
-      const next = position(page, i)
       if (!inside) show(next)
       lookupAt.current = i
       localAudio(() => {
@@ -375,7 +388,6 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
       })
       return
     }
-    const next = position(page, i)
     stop()
     show(next)
     localAudio(() => {
@@ -439,10 +451,10 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
     </div>
     <div className="bk-dock">
       {voiceId && <div className="bk-voice">
-        <div className="bk-voice-state"><span role="status" className={talking ? 'bk-live' : ''}>{syncing ? '正在开启语音对话…' : talking ? '● 与 AI 对话中' : '已静音 · ' + rangeLabel}</span><small>点击句子同步语境；朗读只静音 AI 语音，麦克风开关不自动恢复</small></div>
+        <div className="bk-voice-state"><span role="status" className={talking ? 'bk-live' : ''}>{syncing ? '正在开启语音对话…' : talking ? '● 与 AI 对话中' : '已静音 · ' + rangeLabel}</span><small>点击句子只切换讨论语境；手动播放时自动静音 AI 对话，结束后不自动恢复</small></div>
         <div className="bk-voice-actions">
           <button type="button" role="switch" aria-checked={talking} className={'bk-voice-switch' + (talking ? ' is-on' : '')}
-            disabled={!talking && (working || chat.busy || !!lookup || jumping)}
+            disabled={!talking && (working || chat.busy || !!lookup || jumping || audio.status !== 'idle')}
             onClick={() => void toggleVoice()}>{syncing ? '正在开启…' : talking ? '与 AI 对话：开' : '与 AI 对话：关'} · {chat.microphone?.shortcut}</button>
           <button type="button" aria-pressed={aiVoiceOn} disabled={chat.busy || working || syncing || audio.status !== 'idle'}
             onClick={toggleAiVoice}>{aiVoiceOn ? 'AI 语音：开' : 'AI 语音：关'}</button>
@@ -456,7 +468,7 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
           <button type="button" aria-pressed={playback === 'continuous'} disabled={busy} onClick={() => changePlayback('continuous')}>连续播放</button>
           <button type="button" aria-pressed={playback === 'loop'} disabled={busy} onClick={() => changePlayback('loop')}>单句循环</button>
         </div>
-        <span className="bk-play-status">{audio.status === 'loading' ? '正在加载…' : audio.status === 'playing' ? '正在朗读' : audio.status === 'paused' ? '已暂停' : playback === 'loop' ? '单句循环' : '点句即听'}</span>
+        <span className="bk-play-status">{audio.status === 'loading' ? '正在加载…' : audio.status === 'playing' ? '正在朗读' : audio.status === 'paused' ? '已暂停' : playback === 'loop' ? '单句循环' : voiceId ? '点句讨论' : '点句即听'}</span>
         <label className="bk-select-field">语速<select disabled={busy} aria-label="朗读速度" value={progress.rate} onChange={e => update({ rate: Number(e.target.value) })}>
           {[.6, .75, .8, .9, 1, 1.15, 1.25, 1.5].map(n => <option value={n} key={n}>{n}×</option>)}
         </select></label>
@@ -481,7 +493,7 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
         </>}
         {!blind && <button type="button" disabled={busy || saved} onClick={() => void run(() => favorite())}>{saved ? '★ 已收藏' : '☆ 收藏原句'}</button>}
         <button type="button" disabled={busy} aria-expanded={toolsOpen} onClick={() => setToolsOpen(value => !value)}>精读工具{end > index ? ` · ${end - index + 1} 句` : ''}</button>
-        <span className="bk-hint">{voiceId ? '拖动阅读，点击任意句即可从该句朗读并同步 AI 语境；朗读只临时静音 AI 语音，麦克风开关不自动恢复。' : playback === 'loop' ? '拖动阅读，点击任意句设为循环；当前句会一直重复。空格播放或暂停。' : '拖动阅读，点击任意句从现在开始朗读；连续播放会自动读下去。空格播放或暂停。'}</span>
+        <span className="bk-hint">{voiceId ? '拖动阅读，点击任意句即可选中该句并与 AI 讨论；手动播放才朗读，并自动静音 AI 对话（麦克风与 AI 语音均需手动重新打开）。' : playback === 'loop' ? '拖动阅读，点击任意句设为循环；当前句会一直重复。空格播放或暂停。' : '拖动阅读，点击任意句从现在开始朗读；连续播放会自动读下去。空格播放或暂停。'}</span>
       </div>
       {toolsOpen && <div className="bk-tools" aria-label="精读工具">
         <div className="bk-unit" role="group" aria-label="精读单元">

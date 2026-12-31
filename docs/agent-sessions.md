@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-31 10:29 +08:00 | DSH（DeepSeek Harness） | 语音陪练点句讨论与手动播放分离
+
+- 目标／验收标准：语音陪练开启后保持随时可对话；点句只更新讨论目标并同步给 AI，不自动朗读；正在本地朗读时点另一句要停止朗读并切到该句讨论，不自动播放新句；只有手动播放/重播才启动本地 TTS，并在开始时自动暂停麦克风对话、静音 AI 语音输出（会话不结束）；停止后两个开关不自动恢复；普通阅读模式点句即播不变。不操作真实账号或 `tmp/dev-profile`，不升版、打包、push。
+- 完成：`src/renderer/BookReader.tsx` 移除切页/盲听对 AI 语音的临时静音；本地音频在语音会话下改为显式 `books.mute` + `books:audio(id, false)` 并关闭页内 `aiVoicePreference`，所以播放/重播会自动关闭麦克风与 AI 语音且不自动恢复；点句在语音会话下改为 `stop()` 后 `show(next)` + `syncContext(next)`（查词同样同步语境，不播放 TTS），播放中点击另一句只停止朗读并切换讨论。麦克风开关在本地音频未空闲时禁用；语音状态文案改为点句讨论/手动播放说明。`src/renderer/BookReader.test.tsx` 更新为 15 项，覆盖双静音、播放中点句切换讨论、手动重播与快捷键。
+- 验证（命令和日志）：`pnpm exec vitest run src/renderer/BookReader.test.tsx` 15/15；`pnpm test --maxWorkers=2` 72 文件／493 项通过（4 项 skipped）；`pnpm lint`（`tsc --noEmit`）、`pnpm build`、`git diff --check` 通过。
+- 提交：本条目所在的本地提交（未 push、未打包、未升版）。
+- 未完成／下一步：真实 ChatGPT 网页下点句讨论、手动播放同时静音双开关、停止后不自动恢复的实际听感与行为仍需人工验收；自动测试覆盖 UI 状态和调用顺序，不覆盖真实网页音频输出。
+- 注意／线索：没有操作真实登录、学习档案或 `tmp/dev-profile`。语音会话未开启时点句仍直接播放；语音会话开启时朗读自然结束或在播放中停止后，麦克风与 AI 语音都保持关闭。`docs/current-state.md`、`docs/code-map.md`、`docs/ebook-learning-design.md` 已同步。
+
 ## 2026-12-31 10:08 +08:00 | DSH（DeepSeek Harness） | 精读页独立 AI 语音与麦克风开关
 
 - 目标／验收标准：书籍精读页把 AI 语音输出开关与麦克风对话开关分开；本地朗读时只临时静音 AI 语音，不关闭或静音麦克风对话；语音对话保持常驻，不在回答结束后自动静音，两个开关都不自动恢复到开启；陪读提示词可在设置中修改且默认全英语交流；保留离开阅读页的止损静音与既有字幕、分页、播放功能。不操作真实账号或 `tmp/dev-profile`，不升版、打包、push。
