@@ -44,8 +44,6 @@ it.each([2, 3])('reads spine and TOC in EPUB %i and persists the exact source ac
   expect((await new BookStore(root).importEpub(path)).progress).toEqual({ ...at, sentence: 1 })
   expect(store.list()).toHaveLength(1)
   expect(store.source(at).quote).toBe('He left.')
-  expect(store.discussion(at, 'Explain.', false).prompt).not.toMatch(/Dr\.|Next|Not in the first/)
-  expect(store.discussion(at, 'Explain.', true).prompt).toContain('Dr. Lee')
   const merged = store.edit(book.progress, 'merge')
   expect(locate(merged, at)).toBe(0)
   const split = store.edit(book.progress, at.offset)
@@ -75,7 +73,15 @@ it('pages large books and splits only the speech request for one long sentence',
   const text = store.source(at).quote
   expect(speechChunks(text).join(' ')).toBe(text)
   expect(speechChunks(text).every(c => c.length <= 1400)).toBe(true)
-  expect(() => store.discussion(at, '请分析', false)).toThrow(/2,000/)
+})
+
+it('persists a multi-sentence reading unit and rejects an out-of-range end', async () => {
+  const book = await store.importEpub(await epub(3, '<p>First one. Second one. Third one.</p>'))
+  const data = store.chapter(book.id, 0)
+  const at = { ...book.progress, offset: data.sentences[0].offset, unitEnd: 2 }
+  store.progress(at)
+  expect(store.list()[0].progress.unitEnd).toBe(2)
+  expect(() => store.progress({ ...at, unitEnd: 99 })).toThrow(/精读单元/)
 })
 
 it('rejects encrypted text and broken files without a partial import', async () => {

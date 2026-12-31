@@ -2,17 +2,18 @@
 
 > 给接手的智能体／人：这是最新工作快照，保持一页，不写长历史。每次工作结束更新本文件；过程记录写到 `docs/agent-sessions.md`，更早的历史查 Git 和已有文档。
 
-最后核对：2026-12-30 23:44 +08:00
+最后核对：2026-12-31 09:12 +08:00
 
 ## 现在
 
 - 产品：inspace（原 SpeakHub），Windows Electron 应用，版本 **0.3.1**。
 - 仓库：分支 `main`；最新发布基线是 `1a39ffc`（Ship inspace 0.3.1 self-contained Windows trainer and fresh-install checks），其后有 2026-12-30 的图标改造和文档提交。当前 HEAD 以 `git log -1` 为准。
 - 发布：origin 已有 `v0.3.1` tag，公开的 GitHub Release 页面可访问；父 GitHub 仓库为 `redcloud-timing/inspace`。本机安装包是 `release/inspace-0.3.1-Setup.exe`（380,635,224 字节，2026-12-29 构建，仍是旧图标）。注意 `release/` 被 Git 忽略。
-- 书籍精读开发版已支持连续自然段、选句查词、按书开启 Edge 在线预取（当前句和后 3 句）及同一场语音陪读。按 F8 或设置的快捷键开麦，首次附本章相邻三段内约 300 词，之后仅在开麦时按需同步。用法见 `docs/ebook-learning-design.md` 顶部。下一步在真实账号确认语音网页能接收位置更新且听得到麦克风。
+- 书籍精读开发版已支持连续自然段、选句查词、跨自然段的连续精读单元、按书开启 Edge 在线预取（当前单元和后 3 句）及同一场语音陪读。每次开麦提问读取当前精读单元，回答结束后自动静音；按 F8 或设置的快捷键可开麦或提前静音。用法见 `docs/ebook-learning-design.md` 顶部。下一步在真实账号确认语音网页能接收位置更新、自动静音且听得到麦克风。
 
 ## 最近完成
 
+- 2026-12-31：书籍精读支持跨自然段连续精读单元与“每次提问单独开麦、答完就静音”。阅读器可把当前句与后续句合并为单元（跨段自动包含中间句，单句可拆回），朗读、词高亮和预取按整个单元处理；语音每次开麦只补发当前单元及本章相邻三段内尚未提供的上下文，保留已讲内容。语音陪读监听回答完成事件后自动静音，失败有可恢复提示，手动静音、切句、查词、跳读和离开页面仍会止损；移除独立文字讨论面板。验证：定向 3 文件／29 项通过，全量 `npm test` 72 文件／484 项通过（4 项 gated 跳过）、`npm run lint`、`npm run build` 通过。改动涉及 `src/main/{book-store,book-voice,index,preload}.ts`、`src/renderer/{BookReader,BookReader.test,PracticeApp,useBookAudio}.tsx/.ts`、`src/shared/books.ts` 与 `books.css`，并删除 `BookDiscussion.tsx`。未操作真实账号或 `tmp/dev-profile`，未升版、打包或 push；真实网页的自动静音链路仍需人工验收。
 - 2026-12-30：修复书籍精读语音首次点击报“尚未确认 ChatGPT 对话地址，麦克风保持静音。请稍后重试。”根因：`books:talk` 同步要求已缓存的地址，而后台只做一次性捕获且不稳定 URL 被忽略，语音启动后地址确认尚未完成时直接报错，超时/异常后也没有可共享的重试确认。修复：新增 `src/main/book-conversation.ts` 的 `BookConversationBinding`，让前台点击与后台捕获共享同一个可等待、失败可重试的确认过程；只在稳定 `/c/<id>` 地址上绑定并固定首个会话地址，不把临时地址写入记录，新对话也不会复用旧地址。`src/main/index.ts` 的 `books:talk` 与 `captureChat` 共用该绑定，等待后会检查会话切换、绑定替换与 `BookVoice.revision`，取消后不会自动开麦。验证：全量 `pnpm test --maxWorkers=2` 72 文件／478 项通过（4 项 gated 跳过）、`pnpm lint`、`pnpm build` 通过；真实 ChatGPT 账号下的联网链路尚未人工验收。未操作 `tmp/dev-profile`，未升版、打包或 push。
 - 2026-12-30：修复“请等待上一场复盘完成。”阻塞下一场。根因：上一场自动复盘占用共享 ChatGPT 网页视图 `chatHostView`，主进程 `reviewBusy` 拒绝 `practice:start`、书籍讨论/语音和视频陪练，渲染层在 `reviewPending` 时再次拦截开始。修复：新增 `ReviewQueue`（不同会话串行、同会话去重、失败不堵塞后续）与独立隐藏复盘窗口 `chatgpt-review-window.ts`（共享已登录 partition、静音、禁止新窗口与非白名单导航）；`generateArchivedReview` 走队列并移除练习/书籍/陪练的复盘阻塞；账号登录/缓存变更、切换档案、数据清除和迁移仍在复盘运行期间等待。渲染层允许立即开始下一场并提示复盘在后台生成，上一场结果仍通过 `practice:reviewed` 更新，失败可在学习页重试。验证：定向 5 文件 22 项、全量 `pnpm test --maxWorkers=2` 71 文件／471 项通过（4 项 gated 跳过）、`pnpm lint`、`pnpm build` 通过。未操作 `tmp/dev-profile`，未升版、打包或 push。
 - 2026-12-30：修复视频和本地音频导入等长时间训练请求的 `TypeError: fetch failed`。根因：`TrainerRuntime` 用 Node undici `fetch` 请求本地 Python 服务，未配置 dispatcher 时默认 5 分钟无响应头／响应体超时会在长提取与转写（显式超时 30 分钟）中途断开请求，底层为 `UND_ERR_HEADERS_TIMEOUT`。修复：`src/main/trainer-runtime.ts` 使用独立 undici `Agent`（`headersTimeout: 0`、`bodyTimeout: 0`），仍由每次请求的 `AbortSignal.timeout` 控制总超时并避开环境代理，停止、退出和启动失败时回收连接池；新增直接依赖 `undici@6.27.0` 与回归测试。验证：目标测试 28 项、全量 `pnpm test --maxWorkers=2` 69 文件／466 项通过（4 项 gated 跳过）、`pnpm lint`、`pnpm build` 通过；Electron 38.8.6 运行时验证显式超时生效且 0 值不再触发 headers timeout。未操作 `tmp/dev-profile`，未打包或升版。

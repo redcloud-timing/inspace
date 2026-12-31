@@ -3,10 +3,10 @@ import { BookVoice } from './book-voice'
 import { splitParagraph } from './book-text'
 
 const paragraphs = ['First one. Still first.', 'Second.', 'Third.', 'Fourth.', 'Fifth.', 'Sixth.', 'Seventh.', 'Eighth.']
-function location(i: number, chapter = 0, lines = paragraphs) {
+function location(i: number, chapter = 0, lines = paragraphs, end = i) {
   const data = { paragraphs: lines, sentences: lines.flatMap((p, n) => splitParagraph(p, n)) }
   const { paragraph, offset } = data.sentences[i]
-  return { data, i, at: { id: 'a'.repeat(64), chapter, paragraph, offset } }
+  return { data, i, end, at: { id: 'a'.repeat(64), chapter, paragraph, offset, unitEnd: end > i ? end : undefined } }
 }
 function setup() {
   const controls = {
@@ -89,5 +89,47 @@ describe('book voice', () => {
     expect(unmute).not.toHaveBeenCalled()
     await voice.resume(location(0))
     expect(send).toHaveBeenCalledOnce()
+  })
+  it('sends a multi-sentence reading unit across paragraphs and remembers the whole unit', async () => {
+    const { voice, send } = setup()
+    await voice.resume(location(0, 0, paragraphs, 2))
+    const prompt = send.mock.calls[0][0]
+    expect(prompt).toContain('"当前句":"1-1"')
+    expect(prompt).toContain('"单元末句":"1-3"')
+    expect(prompt).toContain('First one.')
+    expect(prompt).toContain('Still first.')
+    expect(prompt).toContain('Second.')
+    expect(prompt).toContain('Third.')
+    await voice.pause()
+    await voice.resume(location(0, 0, paragraphs, 2))
+    expect(send).toHaveBeenCalledOnce()
+    await voice.resume(location(0, 0, paragraphs, 4))
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send.mock.calls[1][0]).toContain('"单元末句":"1-5"')
+    expect(send.mock.calls[1][0]).toContain('Fourth.')
+    expect(send.mock.calls[1][0]).not.toContain('First one.')
+  })
+  it('rejects a reading unit over the context character limit before opening the microphone', async () => {
+    const { voice, send, unmute } = setup()
+    const lines = ['x'.repeat(3000), 'y'.repeat(3001)]
+    await expect(voice.resume(location(0, 0, lines, 1))).rejects.toThrow(/分句/)
+    expect(send).not.toHaveBeenCalled()
+    expect(unmute).not.toHaveBeenCalled()
+  })
+  it('mutes itself only after a complete answer to a spoken question', async () => {
+    const { voice, pause } = setup()
+    await voice.resume(location(0))
+    pause.mockClear()
+    const event = (speaker: 'user' | 'assistant', status: 'streaming' | 'complete', extra = {}) =>
+      ({ speaker, status, isSetup: false, ...extra })
+    voice.handleTranscript(event('assistant', 'complete', { isSetup: true }))
+    voice.handleTranscript(event('assistant', 'complete'))
+    expect(pause).not.toHaveBeenCalled()
+    voice.handleTranscript(event('user', 'complete'))
+    voice.handleTranscript(event('assistant', 'streaming'))
+    voice.handleTranscript(event('assistant', 'complete', { interrupted: true }))
+    expect(pause).not.toHaveBeenCalled()
+    voice.handleTranscript(event('assistant', 'complete'))
+    await vi.waitFor(() => expect(pause).toHaveBeenCalledOnce())
   })
 })

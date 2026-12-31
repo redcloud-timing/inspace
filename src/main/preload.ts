@@ -63,8 +63,7 @@ const api: SpeakSubApi = {
     startVoice: at => ipcRenderer.invoke('books:start-voice', at),
     talk: (sessionId, at) => ipcRenderer.invoke('books:talk', sessionId, at),
     mute: sessionId => ipcRenderer.invoke('books:mute', sessionId),
-    onVoiceShortcut: listener => onIpc('books:voice-shortcut', listener),
-    discuss: (at, question, context) => ipcRenderer.invoke('books:discuss', at, question, context)
+    onVoiceShortcut: listener => onIpc('books:voice-shortcut', listener)
   },
   trainer: {
     networkSettings: () => ipcRenderer.invoke('trainer:networkSettings'),

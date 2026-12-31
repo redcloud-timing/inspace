@@ -21,6 +21,7 @@ const click = async (name: string) => {
   await act(async () => button.click())
 }
 const current = () => container.querySelector('.bk-current')?.textContent
+const selected = () => [...container.querySelectorAll('.bk-current')].map(node => node.textContent)
 const mode = async (value: string) => {
   const field = container.querySelector<HTMLSelectElement>('[aria-label="阅读模式"]')!
   await act(async () => { field.value = value; field.dispatchEvent(new Event('change', { bubbles: true })) })
@@ -38,7 +39,7 @@ beforeEach(async () => {
   root = createRoot(container)
   window.speaksub = { books: { list: async () => [book], chapter: async (_: string, i: number) => i ? second : first, save: vi.fn(async () => {}) },
     trainer: { tts: vi.fn(async () => sound) } } as unknown as SpeakSubApi
-  await act(async () => root.render(<BookReader hidden={false} chat={{ ready: true, busy: false, events: [], start, end: async () => {} }}/>))
+  await act(async () => root.render(<BookReader hidden={false} chat={{ ready: true, busy: false, startVoice: start, end: async () => {} }}/>))
   await click('继续精读')
 })
 afterEach(async () => {
@@ -58,7 +59,7 @@ it('discards delayed online audio on navigation and hides text during blind list
   expect(current()).toBe('Two.')
   await mode('blind')
   expect(container.textContent).not.toContain('Two.')
-  await click('显示原句')
+  await click('显示原文')
   expect(current()).toBe('Two.')
 })
 it('continues across chapters only after audio ends, with saved voice and speed', async () => {
@@ -75,20 +76,15 @@ it('continues across chapters only after audio ends, with saved voice and speed'
   await act(async () => { player.onended!(new Event('ended')) })
   expect(play).toHaveBeenCalledTimes(3)
 })
-it('stops audio and pins a discussion to the selected sentence until explicitly changed', async () => {
+it('plays a grouped unit and advances after its last sentence in flow mode', async () => {
+  await mode('flow')
+  await click('再并入一句')
   await click('播放')
-  await click('讨论这句')
-  expect(pause).toHaveBeenCalled()
-  await click('下一句')
-  expect(start).not.toHaveBeenCalled()
-  expect(container.querySelector('blockquote')?.textContent).toBe('One.')
-  await click('分析句子结构')
-  await click('发送')
-  expect(start).toHaveBeenCalledWith(expect.objectContaining({ offset: 0 }), '分析句子结构', false)
-  await click('改聊当前句')
-  expect(container.querySelector('blockquote')?.textContent).toBe('Two.')
+  expect(window.speaksub.trainer.tts).toHaveBeenCalledWith('One. Two.', 'en-GB', 'en-GB-SoniaNeural')
+  await act(async () => { player.onended!(new Event('ended')) })
+  expect(current()).toBe('End.')
+  expect(window.speaksub.books.save).toHaveBeenLastCalledWith(expect.objectContaining({ chapter: 1, offset: 0 }))
 })
-
 async function openParagraphs() {
   const paragraphs = ['First. Second.', 'Third word.', 'Fourth.', 'Fifth.', 'Sixth.']
   const sentences = [{ paragraph: 0, offset: 0, end: 7 }, { paragraph: 0, offset: 7, end: 14 },
@@ -98,6 +94,24 @@ async function openParagraphs() {
   await click('继续精读')
   expect([...container.querySelectorAll('.bk-lines p')].map(p => p.textContent)).toEqual(paragraphs)
 }
+it('groups consecutive sentences across paragraphs and collapses the unit on demand', async () => {
+  await openParagraphs()
+  const sentences = container.querySelectorAll<HTMLElement>('.bk-sentence')
+  await act(async () => sentences[0].click())
+  await click('再并入一句')
+  await click('再并入一句')
+  expect(selected()).toEqual(['First.', 'Second.', 'Third word.'])
+  expect(window.speaksub.books.save).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 0, unitEnd: 2 }))
+  await click('播放')
+  expect(window.speaksub.trainer.tts).toHaveBeenCalledWith('First. Second. Third word.', 'en-GB', 'en-GB-SoniaNeural')
+  await click('拆回首句')
+  expect(selected()).toEqual(['First.'])
+  expect(vi.mocked(window.speaksub.books.save).mock.calls.at(-1)![0].unitEnd).toBeUndefined()
+  await click('再并入一句')
+  await click('再并入一句')
+  await act(async () => sentences[3].click())
+  expect(selected()).toEqual(['Fourth.'])
+})
 it('selects within whole paragraphs, plays one sentence and looks up a selection in a different sentence', async () => {
   await openParagraphs()
   const lookup = vi.fn(async () => ({ found: false, entries: [], suggestions: [] }))
@@ -155,7 +169,7 @@ it('stops delayed playback for the session shortcut, mutes before replay and nev
   Object.assign(window.speaksub.books, { talk, mute, onVoiceShortcut: (listener: typeof shortcut) => { shortcut = listener; return () => {} } })
   const session = { mode: 'voice', id: 'session' } as import('../shared/types').PracticeSession
   const render = (active: boolean) => act(async () => root.render(<BookReader hidden={false}
-    chat={{ ready: true, busy: false, events: [], start, end: async () => {}, session, microphone: { active, available: true, shortcut: 'F9' } }}/>))
+    chat={{ ready: true, busy: false, startVoice: start, end: async () => {}, session, microphone: { active, available: true, shortcut: 'F9' } }}/>))
   await render(false)
   let done!: (data: typeof sound) => void
   vi.mocked(window.speaksub.trainer.tts).mockImplementationOnce(() => new Promise(resolve => { done = resolve }))
@@ -174,4 +188,15 @@ it('stops delayed playback for the session shortcut, mutes before replay and nev
   await click('上一句')
   expect(talk).toHaveBeenCalledOnce()
   expect(container.textContent).toContain('F9')
+})
+it('sends the grouped reading unit when opening the microphone', async () => {
+  const talk = vi.fn(async () => {})
+  const mute = vi.fn(async () => {})
+  Object.assign(window.speaksub.books, { talk, mute, onVoiceShortcut: () => () => {} })
+  const session = { mode: 'voice', id: 'session' } as import('../shared/types').PracticeSession
+  await act(async () => root.render(<BookReader hidden={false}
+    chat={{ ready: true, busy: false, startVoice: start, end: async () => {}, session, microphone: { active: false, available: true, shortcut: 'F9' } }}/>))
+  await click('再并入一句')
+  await click('开麦提问')
+  expect(talk).toHaveBeenCalledWith('session', expect.objectContaining({ offset: 0, unitEnd: 1 }))
 })

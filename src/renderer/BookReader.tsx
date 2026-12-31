@@ -1,37 +1,46 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { bookVoices, locate, sentenceText, type Book, type BookChapter, type BookEdit, type BookProgress,
+import { bookUnit, bookVoices, locate, sentenceText, type Book, type BookChapter, type BookEdit, type BookPosition, type BookProgress,
   type BookSource } from '../shared/books'
+import type { MicrophoneGateState, PracticeSession } from '../shared/types'
 import { userFacingError } from '../shared/user-facing-error'
-import { BookDiscussion, type DiscussionProps, type Focus } from './BookDiscussion'
 import { DictionaryPopover, readSelectedSelection } from './DictionaryPopover'
 import { useBookAudio, useBookPrefetch } from './useBookAudio'
 import './books.css'
 
 type Page = { book: Book; data: BookChapter; index: number; progress: BookProgress }
+export interface BookChat {
+  session?: PracticeSession
+  microphone?: MicrophoneGateState
+  ready: boolean
+  busy: boolean
+  startVoice?: (at: BookPosition) => Promise<void>
+  end: () => Promise<void>
+}
 const api = () => window.speaksub.books
-const currentText = (p: Page) => sentenceText(p.data, p.data.sentences[p.index])
-function position(page: Page, index: number): Page {
+const words = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g
+const unitEndOf = (p: Page) => Math.max(p.index, Math.min(p.progress.unitEnd ?? p.index, p.data.sentences.length - 1))
+const currentText = (p: Page) => bookUnit(p.data, p.index, unitEndOf(p)).text
+function position(page: Page, index: number, end = index): Page {
   const { paragraph, offset } = page.data.sentences[index]
-  return { ...page, index, progress: { ...page.progress, paragraph, offset } }
+  return { ...page, index, progress: { ...page.progress, paragraph, offset, unitEnd: end > index ? end : undefined } }
 }
 function fraction(book: Book) {
   const n = book.chapters.slice(0, book.progress.chapter).reduce((sum, c) => sum + c.count, 0)
   return 100 * (n + (book.progress.sentence ?? 0)) / book.chapters.reduce((sum, c) => sum + c.count, 0)
 }
 
-function bookLine(data: BookChapter, i: number, spoken?: number) {
+function bookLine(data: BookChapter, i: number, selected = false, spoken?: number, wordBase = 0) {
   const s = data.sentences[i]
   const raw = data.paragraphs[s.paragraph].slice(s.offset, s.end)
   const value = raw.trim()
-  const selected = spoken !== undefined
   return <Fragment key={i}>{raw.slice(0, raw.indexOf(value))}
     <span data-sentence={i} className={selected ? 'bk-sentence bk-current' : 'bk-sentence'} aria-current={selected || undefined}>
       {selected ? value.split(/([A-Za-z]+(?:['’\-][A-Za-z]+)*)/g).map((w, n) => n % 2 ?
-        <button key={n} className={'dict-inline-word' + (spoken === (n - 1) / 2 ? ' spoken' : '')}>{w}</button> : w) : value}
+        <button key={n} className={'dict-inline-word' + (spoken === wordBase + (n - 1) / 2 ? ' spoken' : '')}>{w}</button> : w) : value}
     </span>{raw.slice(raw.trimEnd().length)}</Fragment>
 }
 
-export function BookReader({ initial, chat, hidden }: { initial?: BookSource; chat: DiscussionProps; hidden: boolean }) {
+export function BookReader({ initial, chat, hidden }: { initial?: BookSource; chat: BookChat; hidden: boolean }) {
   const [library, setLibrary] = useState<Book[]>([])
   const [page, setPage] = useState<Page>()
   const [working, setWorking] = useState(true)
@@ -47,7 +56,7 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
   const [reveal, setReveal] = useState(false)
   const [loop, setLoop] = useState(false)
   const [lookup, setLookup] = useState('')
-  const [focus, setFocus] = useState<Focus>()
+  const lookupAt = useRef(0)
   const [jumping, setJumping] = useState(false)
   const [editing, setEditing] = useState(false)
   const split = useRef<HTMLTextAreaElement>(null)
@@ -70,7 +79,7 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
     if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
       view.scrollTop += rect.top - bounds.top - Math.max(12, (bounds.height - rect.height) / 3)
     }
-  }, [page?.data, page?.index, mode, reveal, hidden, Boolean(focus)])
+  }, [page?.data, page?.index, page?.progress.unitEnd, mode, reveal, hidden])
   const version = useRef(0)
   const mounted = useRef(false)
   const silence = () => {
@@ -97,7 +106,8 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
     const data = await api().chapter(book.id, progress.chapter)
     const index = locate(data, source ?? progress)
     if (index < 0) throw new Error('找不到原文位置。')
-    if (mounted.current) show(position({ book, data, index, progress }, index))
+    const end = source ? index : Math.max(index, Math.min(book.progress.unitEnd ?? index, data.sentences.length - 1))
+    if (mounted.current) show(position({ book, data, index, progress }, index, end))
   }
   useEffect(() => {
     mounted.current = true
@@ -148,6 +158,12 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
       else if (mode === 'flow') move(p, 1, true)
     })
   }
+  const goTo = (p: Page, index: number, autoplay = false) => {
+    stop()
+    const next = position(p, index)
+    show(next)
+    if (autoplay) speak(next)
+  }
   const jump = (p: Page, chapter: number, last = false, autoplay = false) => {
     stop()
     if (!p.book.chapters[chapter]) return
@@ -162,12 +178,9 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
     })
   }
   const move = (p: Page, delta: number, autoplay = false) => {
-    const index = p.index + delta
+    const index = (delta > 0 ? unitEndOf(p) : p.index) + delta
     if (!p.data.sentences[index]) return jump(p, p.progress.chapter + delta, delta < 0, autoplay)
-    stop()
-    const next = position(p, index)
-    show(next)
-    if (autoplay) speak(next)
+    goTo(p, index, autoplay)
   }
   const play = () => {
     if (page && audio.status === 'idle') localAudio(() => speak(page))
@@ -176,7 +189,7 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (!page || busy || hidden || editing || lookup || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
-        (e.target as HTMLElement).closest('textarea,input,select,.bk-discussion') || !window.getSelection()?.isCollapsed) return
+        (e.target as HTMLElement).closest('textarea,input,select') || !window.getSelection()?.isCollapsed) return
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') move(page, e.key === 'ArrowLeft' ? -1 : 1)
       else if (e.code === 'Space' && !e.repeat) play()
       else return
@@ -219,13 +232,37 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
   </section>
 
   const { progress, index, data, book } = page
+  const end = unitEndOf(page)
+  const unit = bookUnit(data, index, end)
+  const text = unit.text
   const sentence = data.sentences[index]
-  const text = currentText(page)
+  const editText = sentenceText(data, sentence)
   const blind = mode === 'blind' && !reveal
-  const current = { data, index, at: progress }
+  const wordBases = new Map<number, number>()
+  let wordCount = 0
+  for (let i = index; i <= end; i++) {
+    wordBases.set(i, wordCount)
+    wordCount += sentenceText(data, data.sentences[i]).match(words)?.length ?? 0
+  }
+  const firstParagraph = sentence.paragraph
+  const lastParagraph = data.sentences[end].paragraph
+  const rangeLabel = end > index ? `第 ${index + 1}–${end + 1} 句` : `第 ${index + 1} 句`
+  const selected = Array.from({ length: end - index + 1 }, (_, n) => index + n).map((i, n) => <Fragment key={i}>
+    {n ? ' ' : null}{bookLine(data, i, true, audio.active, wordBases.get(i) ?? 0)}
+  </Fragment>)
   const update = (patch: Partial<BookProgress>) => {
     stop()
     show({ ...page, progress: { ...progress, ...patch } })
+  }
+  const extend = () => {
+    if (busy || end >= data.sentences.length - 1) return
+    stop()
+    show({ ...page, progress: { ...progress, unitEnd: end + 1 } })
+  }
+  const collapse = () => {
+    if (busy || end === index) return
+    stop()
+    show(position(page, index))
   }
   const edit = (change: BookEdit) => void run(async () => {
     stop()
@@ -234,18 +271,28 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
     show(position({ ...page, book: { ...book, chapters }, data: updated }, locate(updated, progress)))
   })
   const favorite = async (term?: string) => {
-    await api().favorite(progress, term)
+    const at = term && lookup ? position(page, lookupAt.current).progress : progress
+    await api().favorite(at, term)
     if (!term) setSaved(true)
   }
   const select = (i: number, term?: string) => {
     if (busy) return
-    if (i !== index) move(page, i - index)
-    else if (term) stop()
-    if (term) localAudio(() => setLookup(term))
+    if (term) {
+      stop()
+      const inside = i >= index && i <= end
+      if (!inside) show(position(page, i))
+      lookupAt.current = i
+      localAudio(() => setLookup(term))
+      return
+    }
+    if (i !== index || end > index) {
+      stop()
+      show(position(page, i))
+    }
   }
   return <section className="bk-reader">
     <header className="bk-top">
-      <button disabled={active || busy} onClick={() => { stop(); setFocus(undefined); setPage(undefined); void run(async () => setLibrary(await api().list())) }}>← 书架</button>
+      <button disabled={active || busy} onClick={() => { stop(); setPage(undefined); void run(async () => setLibrary(await api().list())) }}>← 书架</button>
       <strong title={book.title}>{book.title}</strong>
       <select aria-label="选择章节" disabled={busy} value={progress.chapter} onChange={e => jump(page, Number(e.target.value))}>
         {book.chapters.map((c, i) => <option key={i} value={i}>{i + 1} · {c.title}</option>)}
@@ -262,9 +309,15 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
             <input type="number" aria-label="跳到第几句" min={1} max={data.sentences.length} defaultValue={index + 1} autoFocus
               onFocus={e => e.target.select()} onBlur={() => setJumping(false)} onKeyDown={e => {
                 if (e.key === 'Escape') setJumping(false)
-                if (e.key === 'Enter' && e.currentTarget.checkValidity() && e.currentTarget.value) move(page, e.currentTarget.valueAsNumber - 1 - index)
+                if (e.key === 'Enter' && e.currentTarget.checkValidity() && e.currentTarget.value) goTo(page, e.currentTarget.valueAsNumber - 1)
               }}/> :
             <button title="点击输入句号，回车跳转" disabled={busy} onClick={() => { stop(); silence(); setJumping(true) }}>第 {index + 1} / {data.sentences.length} 句</button>}</div>
+        <div className="bk-unit" role="group" aria-label="精读单元">
+          <span>{end > index ? `精读单元 · 第 ${index + 1}–${end + 1} 句` : '单句精读'}</span>
+          {end > index && <button disabled={busy} onClick={collapse}>拆回首句</button>}
+          <button disabled={busy || end >= data.sentences.length - 1} onClick={extend}>再并入一句</button>
+          {end > index && <small>跨段时自动包含中间句</small>}
+        </div>
         <div className="bk-text" ref={scroll}>
           <div className="bk-lines" onClick={e => {
             const target = e.target as HTMLElement
@@ -274,26 +327,25 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
             const phrase = readSelectedSelection(e.currentTarget, '[data-sentence]')
             if (phrase && phrase.text.length <= 120) select(Number(phrase.unit.dataset.sentence), phrase.text)
           }}>
-            {blind ? <div className="bk-blind"><p>先听一句，再核对原文。</p><button className="sh-secondary" onClick={() => setReveal(true)}>显示原句</button></div> :
-              mode === 'blind' ? <p lang="en">{bookLine(data, index, audio.active)}</p> :
-              paragraphs.map(({ group, line }, p) => p !== sentence.paragraph ? line :
-                <p key={p} lang="en">{group.map(i => bookLine(data, i, i === index ? audio.active : undefined))}</p>)}
+            {blind ? <div className="bk-blind"><p>先听所选内容，再核对原文。</p><button className="sh-secondary" onClick={() => setReveal(true)}>显示原文</button></div> :
+              mode === 'blind' ? <p lang="en">{selected}</p> :
+              paragraphs.map(({ group, line }, p) => p < firstParagraph || p > lastParagraph ? line :
+                <p key={p} lang="en">{group.map(i => i >= index && i <= end ? bookLine(data, i, true, audio.active, wordBases.get(i) ?? 0) : bookLine(data, i))}</p>)}
           </div>
         </div>
         {voiceId && <div className="bk-voice">
-          <span role="status">{syncing ? '正在同步第 ' + (index + 1) + ' 句…' : talking ? '● 麦克风已开启' : '已静音 · 第 ' + (index + 1) + ' 句'}</span>
+          <span role="status">{syncing ? '正在同步' + rangeLabel + '…' : talking ? '● 麦克风已开启' : '已静音 · ' + rangeLabel}</span>
           <button className="sh-primary" disabled={!talking && (working || chat.busy || !!lookup || jumping)}
-            onClick={() => void toggleVoice()}>{syncing ? '取消开麦' : talking ? '静音' : '开麦讨论'} · {chat.microphone?.shortcut}</button>
+            onClick={() => void toggleVoice()}>{syncing ? '取消开麦' : talking ? '静音' : '开麦提问'} · {chat.microphone?.shortcut}</button>
           <button disabled={chat.busy} onClick={() => { stop(); void chat.end() }}>结束并保存</button>
         </div>}
         {!blind && <div className="bk-actions">
           <button disabled={busy || saved} onClick={() => void run(() => favorite())}>{saved ? '★ 已收藏' : '☆ 收藏原句'}</button>
-          {!voiceId && <><button disabled={busy || active} onClick={() => { stop(); setEditing(!editing); setFocus(undefined) }}>调整分句</button>
-          <button disabled={busy || active} className="bk-discuss" onClick={() => { stop(); setFocus(current); setEditing(false); setLookup('') }}>讨论这句 ↗</button>
-          {chat.startVoice && <button className="bk-discuss" disabled={busy || active}
-            title="启动后保持静音，开麦时将当前句和附近段落发给 ChatGPT"
+          {!voiceId && <><button disabled={busy || active} onClick={() => { stop(); setEditing(!editing); setLookup('') }}>调整分句</button>
+          {chat.startVoice && <button className="bk-voice-start" disabled={busy || active}
+            title="启动后保持静音；每次点击开麦提问时，把当前精读单元和附近段落发给 ChatGPT"
             onClick={() => {
-              stop(); setFocus(undefined); setEditing(false); setLookup('')
+              stop(); setEditing(false); setLookup('')
               void run(async () => {
                 if (chat.ready) await chat.startVoice!(progress)
                 else await window.speaksub.showConnectionPage()
@@ -301,18 +353,18 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
             }}>{chat.ready ? '开启语音陪读' : '连接 AI 语音'}</button>}</>}
         </div>}
         {editing && <div className="bk-edit">
-          <textarea ref={split} readOnly aria-label="在分句位置点击" value={text}/>
-          <div><button disabled={busy} onClick={() => edit(sentence.offset + data.paragraphs[sentence.paragraph].slice(sentence.offset, sentence.end).indexOf(text) + (split.current?.selectionStart ?? 0))}>在光标处分句</button>
+          <textarea ref={split} readOnly aria-label="在分句位置点击" value={editText}/>
+          <div><button disabled={busy} onClick={() => edit(sentence.offset + data.paragraphs[sentence.paragraph].slice(sentence.offset, sentence.end).indexOf(editText) + (split.current?.selectionStart ?? 0))}>在光标处分句</button>
             <button disabled={busy || data.sentences[index + 1]?.paragraph !== sentence.paragraph} onClick={() => edit('merge')}>与下句合并</button>
             <button disabled={busy} onClick={() => edit('reset')}>还原本段</button></div>
         </div>}
         <div className="bk-play">
           <button disabled={busy || !index && !progress.chapter} onClick={() => move(page, -1)}>← 上一句</button>
           <button className="sh-primary" disabled={busy} onClick={play}>{{ loading: '取消加载', idle: '▶ 播放', playing: 'Ⅱ 暂停', paused: '▶ 继续' }[audio.status]}</button>
-          <button disabled={busy || index === data.sentences.length - 1 && progress.chapter === book.chapters.length - 1} onClick={() => move(page, 1)}>下一句 →</button>
+          <button disabled={busy || end === data.sentences.length - 1 && progress.chapter === book.chapters.length - 1} onClick={() => move(page, 1)}>下一句 →</button>
         </div>
         <div className="bk-options">
-          <label title="允许 Edge 在线准备当前句和后 3 句，按本书记住"><input type="checkbox" checked={!!progress.prefetch} disabled={busy}
+          <label title="允许 Edge 在线准备当前精读单元和后续 3 句，按本书记住"><input type="checkbox" checked={!!progress.prefetch} disabled={busy}
             onChange={e => update({ prefetch: e.target.checked })}/> 在线预取 3 句</label>
           <button disabled={busy} onClick={() => localAudio(() => speak(page))}>↻ 重播</button>
           {mode !== 'flow' && <button disabled={busy} aria-pressed={loop} onClick={() => { stop(); setLoop(!loop) }}>循环{loop ? '开' : '关'}</button>}
@@ -323,9 +375,8 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
             {bookVoices.map(v => <option key={v} value={v}>{v.startsWith('en-GB') ? '英音' : '美音'} · {v.slice(6, -6)}</option>)}
           </select>
         </div>
-        <small className="bk-hint">{voiceId ? '开麦时同步当前句和附近段落 · 切句、查词或朗读时自动静音' : mode === 'flow' ? '播完自动进入下一句，按空格暂停。' : '点句选中，点高亮句内的词或划选短语查词 · 空格朗读，左右键切句'}</small>
+        <small className="bk-hint">{voiceId ? '每次开麦提问时读取当前精读单元，回答结束后自动静音；切句、查词或朗读也会静音' : mode === 'flow' ? '播完自动进入下一句，按空格暂停。' : '点句选中，点高亮句内的词或划选短语查词 · 空格朗读，左右键切句'}</small>
       </div>
-      {focus && <BookDiscussion chat={chat} focus={focus} current={current} close={() => setFocus(undefined)} refocus={() => setFocus(current)}/>}
     </div>
     {lookup && <DictionaryPopover key={lookup} query={lookup} sentence={text} favoriteTerm={lookup} onFavorite={favorite} onClose={() => setLookup('')} className="dictionary-floating"/>}
   </section>

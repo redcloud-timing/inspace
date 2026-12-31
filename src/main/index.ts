@@ -218,6 +218,10 @@ function createBookVoice(bookId: string): BookVoice {
       microphoneGate.active = true
       announceMicrophone()
       chatHostView?.webContents.setAudioMuted(false)
+    },
+    failed: error => {
+      diagnostics?.write('book-voice-auto-mute-failed', { error: error instanceof Error ? error.message : 'unknown' })
+      announceAutomation({ phase: 'failed', message: '回答结束后自动静音未获确认，请回到书页点击静音，或在 ChatGPT 网页关闭麦克风。', recoverable: true })
     }
   })
   return voice
@@ -388,6 +392,7 @@ function handleEvent(event: Omit<TranscriptEvent, 'id' | 'sessionId'>): void {
     next.isSetup = false
   }
   events = mergeTranscriptEvent(events, next); store.upsertEvent(next); broadcast('transcript:event', next)
+  if (bookSession?.voice && bookSession.id === activeSession.id) bookSession.voice.handleTranscript(next)
   diagnostics?.write('transcript', { sessionId: activeSession.id, speaker: next.speaker, status: next.status, characters: next.text.length, total: events.length })
 }
 
@@ -765,12 +770,12 @@ function installIpc(): void {
   handle('books:chapter', (_event, id, chapter) => books.chapter(id, chapter))
   handle('books:save', (_event, value) => books.progress(value))
   handle('books:edit', (_event, at, change) => {
-    if (bookSession?.voice || startingBookVoice) throw new Error('请先结束语音讨论再调整分句。')
+    if (bookSession?.voice || startingBookVoice) throw new Error('请先结束语音陪读再调整分句。')
     return books.edit(at, change)
   })
   handle('books:favorite', (_event, at, term) => { store.notebook.captureBook(books.source(at), term) })
   handle('books:remove', (_event, id) => {
-    if (importingBook || activeSession) throw new Error('请先完成导入或结束讨论。')
+    if (importingBook || activeSession) throw new Error('请先完成导入或结束语音陪读。')
     books.remove(id)
   })
   handle('books:start-voice', (_event, at) => {
@@ -805,17 +810,6 @@ function installIpc(): void {
     return voice.resume(books.resolve(at))
   })
   handle('books:mute', (_event, id) => currentVoice(id).pause())
-  handle('books:discuss', (_event, at, question, context) => {
-    if (activeSession || ['starting', 'ending'].includes(practiceController.lifecycle)) throw new Error('请先结束当前对话。')
-    const { topic, prompt, opening } = books.discussion(at, question, context)
-    return practiceController.start(async signal => {
-      activeSource = 'chatgpt-web'
-      activeMode = 'text'
-      microphoneGate.start('text')
-      announceMicrophone()
-      return prepareWebPractice(topic, undefined, 'light', 'text', undefined, prompt, signal, [], undefined, opening)
-    }, () => undefined)
-  })
   handle('practice:preferences:get', () => appSettings.practicePreferences())
   handle('companion:state', () => companion.state)
   handle('companion:start', (event, request) => {

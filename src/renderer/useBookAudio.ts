@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { sentenceText, speechChunks, type Book, type BookChapter, type BookProgress } from '../shared/books'
+import { bookUnit, sentenceText, speechChunks, type Book, type BookChapter, type BookProgress } from '../shared/books'
 import { userFacingError } from '../shared/user-facing-error'
 
 type Status = 'idle' | 'loading' | 'playing' | 'paused'
@@ -96,23 +96,37 @@ export function useBookPrefetch(page?: ReadingPage) {
     if (!page?.progress.prefetch) { prepared.current.clear(); return }
     const { book, progress, data, index } = page
     const { voice } = progress
+    const end = Math.max(index, Math.min(progress.unitEnd ?? index, data.sentences.length - 1))
     let cancelled = false
     const warm = async () => {
       const keep = new Set<string>()
-      let remaining = 4
-      for (let c = progress.chapter; remaining && c < book.chapters.length; c++) {
-        const part = c === progress.chapter ? data : await window.speaksub.books.chapter(book.id, c)
+      const warmText = async (text: string) => {
+        for (const chunk of speechChunks(text)) {
+          const key = voice + ':' + chunk
+          keep.add(key)
+          if (prepared.current.has(key)) continue
+          await window.speaksub.trainer.tts(chunk, voice.slice(0, 5), voice)
+          if (cancelled) return
+          prepared.current.add(key)
+        }
+      }
+      await warmText(bookUnit(data, index, end).text)
+      if (cancelled) return
+      let remaining = 3
+      for (const s of data.sentences.slice(end + 1)) {
+        if (!remaining) break
+        remaining--
+        await warmText(sentenceText(data, s))
         if (cancelled) return
-        for (const s of part.sentences.slice(c === progress.chapter ? index : 0, (c === progress.chapter ? index : 0) + remaining)) {
+      }
+      for (let c = progress.chapter + 1; remaining && c < book.chapters.length; c++) {
+        const part = await window.speaksub.books.chapter(book.id, c)
+        if (cancelled) return
+        for (const s of part.sentences) {
+          if (!remaining) break
           remaining--
-          for (const chunk of speechChunks(sentenceText(part, s))) {
-            const key = voice + ':' + chunk
-            keep.add(key)
-            if (prepared.current.has(key)) continue
-            await window.speaksub.trainer.tts(chunk, voice.slice(0, 5), voice)
-            if (cancelled) return
-            prepared.current.add(key)
-          }
+          await warmText(sentenceText(part, s))
+          if (cancelled) return
         }
       }
       prepared.current = keep

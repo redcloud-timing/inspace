@@ -123,7 +123,7 @@ export function App() {
     catch (e) { setLifecycle('idle'); setError(errorText(e)) }
     finally { actionPending.current = false }
   }
-  const startBook = async (at: BookPosition, question?: string, context = false) => {
+  const startBook = async (at: BookPosition) => {
     if (actionPending.current || locked) throw new Error('请先结束当前对话。')
     actionPending.current = true
     setLifecycle('starting')
@@ -131,8 +131,7 @@ export function App() {
     setError('')
     setResult(undefined)
     try {
-      const started = question === undefined ? await window.speaksub.books.startVoice(at) :
-        await window.speaksub.books.discuss(at, question, context)
+      const started = await window.speaksub.books.startVoice(at)
       setSession(started.session)
       setLifecycle('active')
       if (started.warning) setError(started.warning)
@@ -183,7 +182,7 @@ export function App() {
       <button className="sh-primary" disabled={connecting || locked} onClick={() => void login()}>{connecting ? '正在确认…' : '我已登录，回到练习'}</button>
       <button className="sh-secondary" disabled={connecting || locked} onClick={() => void login(true)}>使用浏览器完成登录</button>
       <button className="sh-link" disabled={connecting || locked} onClick={() => void run(() => window.speaksub.reloadWebConnectionPage())}>页面未加载？刷新一下</button>
-      {tab === 'books' && lifecycle === 'starting' && <button className="sh-secondary" onClick={() => void run(() => window.speaksub.cancelPracticeStart())}>取消启动讨论</button>}
+      {tab === 'books' && lifecycle === 'starting' && <button className="sh-secondary" onClick={() => void run(() => window.speaksub.cancelPracticeStart())}>取消启动语音陪读</button>}
       {error && <p className="sh-error" role="alert">{error}</p>}{session && <p>练习正在进行，可以在右侧继续对话。返回练习室可查看字幕和结束练习。</p>}
     </aside>}<div className="sh-layout" hidden={connection.pageVisible}>
       <aside className="sh-sidebar"><div className="sh-sidebar-intro">一点点开口，<br/>一点点进步。</div><nav aria-label="主导航">
@@ -212,7 +211,7 @@ export function App() {
           <p className="sh-bottom-note">不需要说得完美。愿意开口，就是今天的进步。</p>
         </>}
         {tab === 'trainer' && <VideoTrainer initial={trainerInitial} onLearning={() => setTab('learning')}/>}
-        {tab === 'books' && <BookReader initial={bookInitial} hidden={connection.pageVisible} chat={{ session, events, ready: connection.ready, busy, microphone, start: startBook, startVoice: at => startBook(at), end }}/>}
+        {tab === 'books' && <BookReader initial={bookInitial} hidden={connection.pageVisible} chat={{ session, ready: connection.ready, busy, microphone, startVoice: startBook, end }}/>}
         {tab === 'learning' && <LearningCenter onOpenBook={source => { setBookInitial(source); setTab('books') }} pendingReviewId={result?.reviewPending ? result.session.id : undefined} onStudySettings={() => setTab('settings')} onPracticeCards={practiceCards} onOpenMaterial={(materialId, sentenceId) => { setTrainerInitial({ materialId, sentenceId }); setTab('trainer') }}/>}
         {tab === 'methods' && <MethodologyLibrary/>}
         {tab === 'settings' && <><header className="sh-page-heading"><div><span className="sh-eyebrow">个性化设置</span><h1>让练习更顺手。</h1><p>连接 ChatGPT，调整字幕，保存你的学习记录。</p></div></header><PromptSettings preferences={preferences} disabled={!loaded || locked} onChange={changes => setPreferences(p => ({ ...p, ...changes }))}/><StudySelectorSettings disabled={!loaded || locked}/><DictionarySettings/><section className="sh-settings-panel"><h2>ChatGPT 连接</h2><p>{connection.ready ? '已连接你的 ChatGPT 网页账号。' : '先登录 ChatGPT，即可使用网页语音或文字对话。'}</p><button className="sh-secondary" onClick={() => void run(async () => setConnection(await window.speaksub.showConnectionPage()))}>打开连接页</button></section><section className="sh-settings-panel"><h2>悬浮字幕</h2><div className="sh-settings-grid"><label>显示内容<select value={subtitle.mode} onChange={e => void updateSubtitle({ mode: e.target.value as SubtitlePreferences['mode'] })}><option value="both">双方对话</option><option value="assistant">AI 回复</option><option value="user">我的表达</option></select></label><label>字号 · {subtitle.fontSize}<input type="range" min="12" max="64" value={subtitle.fontSize} onChange={e => void updateSubtitle({ fontSize: Number(e.target.value) })}/></label><label>AI 字幕颜色<input type="color" value={subtitle.assistantColor} onChange={e => void updateSubtitle({ assistantColor: e.target.value })}/></label><label>我的字幕颜色<input type="color" value={subtitle.userColor} onChange={e => void updateSubtitle({ userColor: e.target.value })}/></label></div><button className="sh-secondary" onClick={() => void run(() => window.speaksub.toggleOverlay())}>{subtitle.visible ? '隐藏字幕' : '预览字幕'}</button></section><details className="sh-settings-panel"><summary>字幕壁纸与外观</summary><SubtitleAppearance settings={subtitle}/></details><section className="sh-settings-panel"><h2>麦克风快捷键</h2><p>在 ChatGPT 网页语音中开启或暂停麦克风。输入例如 F9 或 Control+Shift+M。</p><div className="sh-inline"><input aria-label="麦克风快捷键" value={shortcut} onChange={e => setShortcut(e.target.value)}/><button className="sh-secondary" onClick={() => void run(async () => { const saved = await window.speaksub.saveMicrophoneShortcut(shortcut); setShortcut(saved); setMicrophone(m => ({ ...m, shortcut: saved })) })}>保存快捷键</button></div></section><LearningTransfer disabled={!loaded || locked} onBusy={setTransferring} prepare={async () => { await saving.current.catch(() => undefined); await window.speaksub.savePracticePreferences(preferences) }} onImported={(directory, next) => { setArchive(directory); if (next) setPreferences(next) }}/><section className="sh-settings-panel"><h2>本地学习记录</h2><p className="sh-path">{archive}</p><button className="sh-secondary" onClick={() => void run(async () => { const directory = await window.speaksub.chooseArchiveDirectory(); if (directory) setArchive(directory) })}>选择记录文件夹</button><p className="sh-muted">选择后使用该文件夹中的记录，已有文件不会自动搬移。复盘通过 ChatGPT 网页完成。</p></section></>}

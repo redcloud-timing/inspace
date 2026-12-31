@@ -7,7 +7,8 @@ export const bookId = z.string().regex(/^[a-f0-9]{64}$/)
 const index = z.number().int().nonnegative()
 export const positionSchema = z.object({ id: bookId, chapter: index, paragraph: index, offset: index })
 export const bookSourceSchema = positionSchema.extend({ title: z.string().max(500), quote: z.string().max(10000) })
-export const progressSchema = positionSchema.extend({ sentence: index.optional(), prefetch: z.boolean().optional(), voice: z.enum(bookVoices), rate: z.number().min(.5).max(2) })
+export const selectionSchema = positionSchema.extend({ unitEnd: index.optional() })
+export const progressSchema = selectionSchema.extend({ sentence: index.optional(), prefetch: z.boolean().optional(), voice: z.enum(bookVoices), rate: z.number().min(.5).max(2) })
 export const manifestSchema = z.object({
   id: bookId, title: z.string().max(300), author: z.string().max(300),
   chapters: z.array(z.object({ title: z.string().max(300), count: index.positive() })).nonempty()
@@ -22,6 +23,7 @@ export type BookSource = z.infer<typeof bookSourceSchema>
 export type Book = z.infer<typeof manifestSchema> & { progress: BookProgress }
 export type BookChapter = z.infer<typeof chapterSchema>
 export type BookSentence = BookChapter['sentences'][number]
+export interface BookUnit { start: number; end: number; text: string }
 export type BookEdit = 'merge' | 'reset' | number
 export interface BooksApi {
   list(): Promise<Book[]>
@@ -35,7 +37,6 @@ export interface BooksApi {
   talk(sessionId: string, at: BookPosition): Promise<void>
   mute(sessionId: string): Promise<void>
   onVoiceShortcut(listener: (sessionId: string) => void): () => void
-  discuss(at: BookPosition, question: string, context: boolean): Promise<PracticeStartResult>
 }
 
 export function locate(chapter: BookChapter, at: Pick<BookPosition, 'paragraph' | 'offset'>) {
@@ -44,10 +45,11 @@ export function locate(chapter: BookChapter, at: Pick<BookPosition, 'paragraph' 
 export function sentenceText(chapter: BookChapter, s: BookSentence) {
   return chapter.paragraphs[s.paragraph].slice(s.offset, s.end).trim()
 }
-export function bookQuote(chapter: BookChapter, i: number, context: boolean) {
-  const current = sentenceText(chapter, chapter.sentences[i])
-  const previous = context ? chapter.sentences.slice(Math.max(0, i - 2), i).map(s => sentenceText(chapter, s)).join(' ') : ''
-  return { current, previous }
+export function bookUnit(chapter: BookChapter, start: number, end = start): BookUnit {
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end >= chapter.sentences.length) {
+    throw new Error('精读单元超出本章范围，请重新选择句子。')
+  }
+  return { start, end, text: chapter.sentences.slice(start, end + 1).map(s => sentenceText(chapter, s)).join(' ') }
 }
 
 // Split only the audio request. A long literary sentence remains one reading unit.
