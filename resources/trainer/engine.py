@@ -17,6 +17,7 @@ import sys
 import tempfile
 import uuid
 import urllib.request
+from functools import lru_cache
 from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Optional
@@ -28,6 +29,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from yt_dlp import YoutubeDL
+from yt_dlp.networking import Request as MediaRequest
+from yt_dlp.networking.exceptions import HTTPError, RequestError
+from yt_dlp.postprocessor.common import PostProcessor
 from yt_dlp.utils import DownloadError, download_range_func
 from speech_segments import AlignmentUnavailable, process_audio
 from task_progress import current_task, task_scope, report, ffmpeg_progress
@@ -329,6 +333,100 @@ def _downloader(options):
     return YoutubeDL(options)
 
 
+@lru_cache(maxsize=1)
+def _supports_http_chunks():
+    # The packaged FFmpeg has this option. Older development installations may not.
+    try:
+        help_text = subprocess.run(['ffmpeg', '-hide_banner', '-h', 'protocol=http'],
+                                   capture_output=True, timeout=5, check=True).stdout
+        return b'-request_size ' in help_text
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _hls_window(manifest, start, end):
+    """Select whole overlapping segments of a simple VOD, retaining its init map."""
+    if not manifest.strip().endswith('#EXT-X-ENDLIST') or re.search(
+            r'#EXT-X-(?:KEY|SESSION-KEY|BYTERANGE|DISCONTINUITY|GAP|STREAM-INF|PART:|SKIP:)', manifest):
+        return None
+    lines = ['#EXTM3U']
+    offset = duration = None
+    cursor = 0.
+    for line in map(str.strip, manifest.splitlines()):
+        if line.startswith('#EXT-X-MAP:'):
+            if cursor or len(lines) > 1:
+                return None
+            lines.append(line)
+        elif line.startswith('#EXTINF:'):
+            if duration is not None:
+                return None
+            try:
+                duration = float(line[8:].split(',')[0])
+            except ValueError:
+                return None
+            if not math.isfinite(duration) or duration <= 0:
+                return None
+        elif line and not line.startswith('#'):
+            if duration is None:
+                return None
+            if cursor < end and cursor + duration > start:
+                if offset is None:
+                    offset = start - cursor
+                lines.extend([f'#EXTINF:{duration},', line])
+            cursor += duration
+            duration = None
+    if offset is None or duration is not None:
+        return None
+    return '\n'.join([*lines, '#EXT-X-ENDLIST']), offset
+
+
+class YoutubeRangePP(PostProcessor):
+    """Choose transport after yt-dlp selects the track, before it starts FFmpeg."""
+    def run(self, info):
+        start, end = info.get('section_start'), info.get('section_end')
+        if (info.get('extractor_key') != 'Youtube' or info.get('is_live') or info.get('has_drm')
+                or info.get('vcodec') != 'none' or start is None or end is None or end <= start):
+            return [], info
+        protocol = info.get('protocol')
+        if protocol in ('http', 'https') and _supports_http_chunks():
+            # The native downloader's http_chunk_size is ignored for FFmpeg sections.
+            options = info.setdefault('downloader_options', {})
+            options.setdefault('ffmpeg_args', ['-request_size', str(1 << 20), '-multiple_requests', '1'])
+        elif protocol in ('m3u8', 'm3u8_native') and info.get('ext') in ('m4a', 'mp4'):
+            self._prepare_hls(info, start, end)
+        return [], info
+
+    def _prepare_hls(self, info, start, end):
+        url = info['url']
+        manifest = info.get('hls_media_playlist_data')
+        if not manifest:
+            try:
+                with self._downloader.urlopen(MediaRequest(url, headers=info.get('http_headers'))) as response:
+                    url = response.url
+                    manifest = response.read(4 << 20).decode('utf-8')
+            except HTTPError as error:
+                error.close()
+                if error.status in (401, 429):
+                    raise DownloadError(f'HTTP Error {error.status}') from error
+                return
+            except (RequestError, OSError, UnicodeError):
+                return  # Keep the normal FFmpeg range path.
+        window = _hls_window(manifest, start, end)
+        if not window:
+            return
+        playlist, offset = window
+        # Section fields force serial FFmpeg even with concurrent_fragment_downloads.
+        # Feed only the selected segments to native HLS, then trim during MP3 encoding.
+        info.pop('section_start')
+        info.pop('section_end')
+        info.update(protocol='m3u8_native', url=url, hls_media_playlist_data=playlist)
+        params = self._downloader.params
+        params['skip_unavailable_fragments'] = False
+        args = params.setdefault('postprocessor_args', {})
+        args['extractaudio+ffmpeg_o'] = [
+            *args.get('ffmpeg_o', []), '-ss', str(offset), '-t', str(end-start), '-abort_on', 'empty_output']
+
+
 def _download_attempt(url, options, start, end, directory):
     """Keep fast ranges; retry known network failures once using native download."""
     ranged = start is not None and end is not None and end > start
@@ -348,6 +446,9 @@ def _download_attempt(url, options, start, end, directory):
     local_cut = native_first
     try:
         with ffmpeg_progress(progress_file, end-start if ranged and not native_first else None), _downloader(opts) as ydl:
+            host = urlsplit(url).hostname or ''
+            if ranged and not native_first and (host in ('youtube.com', 'youtu.be', 'www.youtu.be') or host.endswith('.youtube.com')):
+                ydl.add_post_processor(YoutubeRangePP(), when='before_dl')
             report('resolving', detail='full' if native_first or not ranged else 'range')
             info = ydl.extract_info(url, download=True)
     except DownloadError as error:
@@ -420,7 +521,7 @@ def run_extract(url: str, start: Optional[float], end: Optional[float], vocals: 
         "quiet": os.environ.get('SPEAKHUB_TRAINER_DEBUG') != '1', "no_warnings": True,
         "logtostderr": True,  # stdout belongs exclusively to structured task events.
         "noplaylist": True,                      # 推文/合集只取指定的那条视频
-        "concurrent_fragment_downloads": 10,     # HLS 分片并行下载：绕开 X 等站点的单连接限速
+        "concurrent_fragment_downloads": 10,     # 原生 HLS 分片并行下载
         "socket_timeout": 20, "retries": 3, "fragment_retries": 5,  # 网络差时快速重试/失败，不无限卡
         "http_headers": {
             "User-Agent": UA,
@@ -440,13 +541,15 @@ def run_extract(url: str, start: Optional[float], end: Optional[float], vocals: 
             total = data.get('total_bytes') or data.get('total_bytes_estimate')
             metrics = {'downloadedBytes': downloaded, 'totalBytes': total,
                        'speedBytesPerSecond': data.get('speed'), 'etaSeconds': data.get('eta')}
+            if total:
+                metrics['totalBytesEstimated'] = not bool(data.get('total_bytes'))
             if data.get('status') == 'finished':
                 metrics['percent'] = 100
             elif downloaded is not None and total:
                 metrics['percent'] = min(99.9, downloaded/total*100)
             task.update('downloading', **metrics)
         def post_progress(data):
-            if data.get('status') == 'started':
+            if data.get('status') == 'started' and data.get('postprocessor') != 'YoutubeRange':
                 task.update('converting', reset=True)
         opts['progress_hooks'] = [download_progress]
         opts['postprocessor_hooks'] = [post_progress]

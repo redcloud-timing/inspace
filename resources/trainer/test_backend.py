@@ -14,12 +14,101 @@ import time
 import unittest
 import urllib.request
 import urllib.error
+import uuid
 from unittest.mock import patch
+from yt_dlp.extractor.youtube import YoutubeIE
 
 os.environ['SPEAKHUB_TRAINER_DATA'] = tempfile.mkdtemp(prefix='speakhub-backend-test-')
 import engine
 
 class BackendTests(unittest.TestCase):
+    def test_hls_window_rejects_unsupported_or_incomplete_playlists(self):
+        playlist = '#EXTM3U\n#EXTINF:5,\na.ts\n#EXTINF:5,\nb.ts\n#EXT-X-ENDLIST'
+        self.assertEqual(engine._hls_window(playlist, 0, 5), ('#EXTM3U\n#EXTINF:5.0,\na.ts\n#EXT-X-ENDLIST', 0))
+        for tag in ('#EXT-X-KEY:METHOD=AES-128', '#EXT-X-DISCONTINUITY', '#EXT-X-BYTERANGE:100@0',
+                    '#EXT-X-GAP', '#EXTINF:nan,', 'missing-duration.ts'):
+            with self.subTest(tag=tag):
+                self.assertIsNone(engine._hls_window(playlist.replace('#EXTM3U', '#EXTM3U\n' + tag), 0, 5))
+        self.assertIsNone(engine._hls_window(playlist.split('#EXT-X-ENDLIST')[0], 0, 5))
+        self.assertIsNone(engine._hls_window(playlist, 11, 15))
+
+    def test_youtube_chunk_options_require_supported_ffmpeg_and_non_live_audio(self):
+        base = {'extractor_key': 'Youtube', 'protocol': 'https', 'vcodec': 'none',
+                'section_start': 0, 'section_end': 300}
+        pp = engine.YoutubeRangePP()
+        with patch.object(engine, '_supports_http_chunks', return_value=True):
+            for change in ({'is_live': True}, {'has_drm': True}, {'extractor_key': 'Generic'}, {'vcodec': 'avc1'}):
+                info = {**base, **change}
+                self.assertNotIn('downloader_options', pp.run(info)[1])
+            info = pp.run({**base, 'downloader_options': {'http_chunk_size': 10 << 20}})[1]
+            self.assertEqual(info['downloader_options']['http_chunk_size'], 10 << 20)
+            self.assertIn('-request_size', info['downloader_options']['ffmpeg_args'])
+        with patch.object(engine, '_supports_http_chunks', return_value=False):
+            self.assertNotIn('downloader_options', pp.run(base)[1])
+
+    def test_youtube_hls_range_downloads_only_overlapping_segments_in_parallel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run([
+                'ffmpeg', '-nostdin', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4',
+                '-f', 'lavfi', '-i', 'sine=frequency=880:duration=12', '-filter_complex', '[0:a][1:a]concat=n=2:v=0:a=1',
+                '-c:a', 'aac', '-f', 'hls', '-hls_time', '2', '-hls_list_size', '0', '-hls_segment_type', 'fmp4',
+                'track.m3u8'], cwd=root, check=True, capture_output=True)
+            requests, events = [], []
+            concurrent = threading.Event()
+            lock = threading.Lock()
+            active = 0
+
+            class Handler(BaseHTTPRequestHandler):
+                def log_message(self, *args): pass
+                def do_GET(self):
+                    nonlocal active
+                    name = Path(self.path).name
+                    requests.append(name)
+                    if name.endswith('.m4s'):
+                        with lock:
+                            active += 1
+                            if active > 1:
+                                concurrent.set()
+                        concurrent.wait(2)
+                        with lock:
+                            active -= 1
+                    data = (root / name).read_bytes()
+                    self.send_response(200)
+                    self.send_header('Content-Length', str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+
+            with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+                worker = threading.Thread(target=server.serve_forever, daemon=True)
+                worker.start()
+                info = {'id': 'fixture1234', 'title': 'Offline', 'duration': 16, 'formats': [{
+                    'url': f'http://127.0.0.1:{server.server_port}/track.m3u8', 'format_id': 'audio',
+                    'protocol': 'm3u8_native', 'ext': 'mp4', 'vcodec': 'none', 'acodec': 'mp4a.40.2'}]}
+                try:
+                    with patch.object(YoutubeIE, '_real_extract', return_value=info), \
+                            patch.object(engine, 'process_audio', return_value={'source': 'whisper'}), \
+                            engine.task_scope(str(uuid.uuid4()), '', events.append):
+                        result = engine.run_extract('https://www.youtube.com/watch?v=fixture1234', 3.5, 9.5)
+                finally:
+                    server.shutdown()
+                    worker.join(timeout=3)
+            self.assertTrue(concurrent.is_set())
+            self.assertCountEqual(requests, ['track.m3u8', 'init.mp4', *(f'track{i}.m4s' for i in range(1, 5))])
+            download = next(e for e in events if e['stage'] == 'downloading')
+            self.assertIn('downloadedBytes', download)
+            self.assertNotIn('processedSeconds', download)
+            self.assertFalse(any(e['stage'] == 'converting' and e['sequence'] < download['sequence'] for e in events))
+            audio = engine.MEDIA / Path(result['audio_url']).name
+            pcm = subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-i', str(audio), '-f', 's16le',
+                                  '-ac', '1', '-ar', '8000', '-'], check=True, capture_output=True).stdout
+            samples = array.array('h', pcm)
+            self.assertAlmostEqual(len(samples) / 8000, 6, delta=.08)
+            for position, frequency in [(0, 440), (8000, 880)]:
+                part = samples[position:position+3200]
+                crossings = sum(a <= 0 < b for a, b in zip(part, part[1:]))
+                self.assertAlmostEqual(crossings / .4, frequency, delta=10)
+
     def test_video_proxy_matches_os_settings_and_keeps_bypassed_hosts_local(self):
         proxies = {'https':'http://127.0.0.1:7897','http':'http://127.0.0.1:7898'}
         with patch.object(engine.urllib.request,'getproxies',return_value=proxies), patch.object(engine.urllib.request,'proxy_bypass',return_value=False):
@@ -37,7 +126,7 @@ class BackendTests(unittest.TestCase):
     def test_real_ffmpeg_range_uses_the_os_proxy_instead_of_resolving_media_directly(self):
         with tempfile.TemporaryDirectory() as directory:
             audio = Path(directory)/'fixture.mp3'
-            subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-y','-f','lavfi','-i','sine=frequency=660:duration=4',str(audio)],check=True,capture_output=True)
+            subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-y','-f','lavfi','-i','sine=frequency=660:duration=90','-b:a','128k',str(audio)],check=True,capture_output=True)
             content=audio.read_bytes(); requests=[]
             class Proxy(BaseHTTPRequestHandler):
                 def log_message(self,*args): pass
@@ -63,6 +152,22 @@ class BackendTests(unittest.TestCase):
                 self.assertAlmostEqual(len(decoded)/2/8000,2,delta=.08)
                 self.assertTrue(any(p.startswith('http://media.invalid/') for p,_ in requests))
                 self.assertTrue(any(r for _,r in requests))
+                if engine._supports_http_chunks():
+                    requests.clear()
+                    info = {'id': 'fixture1234', 'title': 'Offline', 'duration': 90, 'formats': [{
+                        'url': 'http://media.invalid/speech.mp3', 'format_id': 'audio', 'ext': 'mp3',
+                        'protocol': 'http', 'vcodec': 'none', 'acodec': 'mp3'}]}
+                    with patch.object(YoutubeIE, '_real_extract', return_value=info), \
+                            patch.object(engine, 'process_audio', return_value={'source': 'whisper'}), \
+                            engine.task_scope(str(uuid.uuid4()), proxy, lambda _: None):
+                        result = engine.run_extract('https://www.youtube.com/watch?v=fixture1234', 0, 75)
+                    ranges = [r for _, r in requests if r]
+                    self.assertIn('bytes=0-1048575', ranges)
+                    self.assertTrue(any(r.startswith('bytes=1048576-') for r in ranges))
+                    decoded = subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-i',
+                                              str(engine.MEDIA / Path(result['audio_url']).name), '-f', 's16le',
+                                              '-ac', '1', '-ar', '8000', '-'], check=True, capture_output=True).stdout
+                    self.assertAlmostEqual(len(decoded) / 16000, 75, delta=.08)
             finally:
                 server.shutdown();server.server_close();thread.join(timeout=3)
 
