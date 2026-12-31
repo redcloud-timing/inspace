@@ -53,7 +53,7 @@ class TaskProgressTests(unittest.TestCase):
         event=next(e for e in events if e.get('processedSeconds')==2.5)
         self.assertEqual(event['percent'],25);self.assertEqual(event['totalSeconds'],10)
 
-    def test_ffmpeg_range_download_reports_bytes_speed_and_estimated_total_only_while_downloading(self):
+    def test_ffmpeg_range_uses_write_speed_for_eta_only(self):
         events=[]
         with tempfile.TemporaryDirectory() as directory,task_scope(str(uuid.uuid4()),sink=events.append):
             file=Path(directory)/'progress.txt'
@@ -71,9 +71,9 @@ class TaskProgressTests(unittest.TestCase):
                 time.sleep(.3)
                 file.write_text('out_time_us=2000000\ntotal_size=250000\nprogress=continue\n',encoding='ascii')
                 deadline=time.monotonic()+2
-                while not any(e.get('speedBytesPerSecond',0)>0 for e in events) and time.monotonic()<deadline:time.sleep(.03)
-                second=next(e for e in events if e.get('speedBytesPerSecond',0)>0)
-                self.assertGreater(second['speedBytesPerSecond'],0)
+                while not any(e.get('etaSeconds',0)>0 for e in events) and time.monotonic()<deadline:time.sleep(.03)
+                second=next(e for e in events if e.get('etaSeconds',0)>0)
+                self.assertNotIn('speedBytesPerSecond',second)
                 self.assertAlmostEqual(second['percent'],20)
                 self.assertGreater(second['etaSeconds'],0)
                 # The postprocessor reuses this file for MP3 output. Its bytes

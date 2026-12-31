@@ -4,13 +4,14 @@ const size = (bytes: number) => bytes >= 1048576 ? `${(bytes/1048576).toFixed(1)
 const duration = (seconds: number) => seconds < 60 ? `${Math.floor(seconds)} 秒` : `${Math.floor(seconds/60)} 分 ${Math.floor(seconds%60)} 秒`
 export function TrainerTaskProgress({ progress, settings, fallback }: { progress?: TrainerTaskProgress; settings: TrainerNetworkSettings; fallback: string }) {
   const p = progress
+  const ffmpeg = p?.stage === 'downloading' && p.processedSeconds !== undefined
   return <div className="vt-task-progress" role="status" aria-live="polite">
     <strong>{p ? trainerTaskStages[p.stage] : fallback}{p?.percent !== undefined ? ` · ${Math.floor(p.percent)}%` : ''}</strong>
     <progress aria-label="当前阶段进度" max={100} value={p?.percent}/>
     <div className="vt-task-metrics">
       {p?.detail === 'retry-full' && <span>分段连接未成功，正在改用完整下载后截取。</span>}
-      {p?.downloadedBytes !== undefined && <span>已下载 {size(p.downloadedBytes)}{p.totalBytes ? ` / ${size(p.totalBytes)}${p.totalBytesEstimated ? '（估算）' : ''}` : ' · 总大小未知'}</span>}
-      {p?.speedBytesPerSecond !== undefined && <span>{size(p.speedBytesPerSecond)}/秒</span>}
+      {p?.downloadedBytes !== undefined && <span>{ffmpeg ? '已写入音频' : '已下载'} {size(p.downloadedBytes)}{p.totalBytes ? ` / ${size(p.totalBytes)}${p.totalBytesEstimated ? '（估算）' : ''}` : ' · 总大小未知'}</span>}
+      {p?.speedBytesPerSecond !== undefined && <span>{ffmpeg && '网络接收 '}{size(p.speedBytesPerSecond)}/秒</span>}
       {p?.etaSeconds !== undefined && <span>预计还需 {duration(p.etaSeconds)}</span>}
       {p?.processedSeconds !== undefined && <span>已处理 {duration(p.processedSeconds)}{p.totalSeconds ? ` / ${duration(p.totalSeconds)}` : ''}</span>}
       {p?.totalWindows !== undefined && <span>已处理 {p.completedWindows ?? 0} / {p.totalWindows} 个音频窗口</span>}

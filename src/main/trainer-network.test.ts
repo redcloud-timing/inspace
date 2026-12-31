@@ -66,8 +66,12 @@ describe('trainer task network routes', () => {
     const resolver = vi.fn(async () => 'PROXY localhost:1')
     const bridge = new TrainerNetworkBridge({ ...defaultTrainerNetworkSettings, mode: 'system' }, resolver); bridges.push(bridge)
     const proxy = await bridge.start(), target = `http://127.0.0.1:${port}/audio`
+    expect(bridge.receiveSpeed(0)).toBeUndefined()
     expect((await fetchThrough(proxy, target, false)).status).toBe(407)
     expect(await fetchThrough(proxy, target)).toEqual({ status: 200, body: 'original bytes' }); expect(resolver).not.toHaveBeenCalled()
+    expect(bridge.receiveSpeed(500)).toBe(2 * Buffer.byteLength('original bytes'))
+    expect(bridge.receiveSpeed(3000)).toBe(0)
+    expect(bridge.receiveSpeed(6000)).toBeUndefined()
   })
   it('uses actual media host PAC rules and upstream credentials without leaking them to the origin', async () => {
     const originPort = await listen(createServer((req, res) => { expect(req.headers['proxy-authorization']).toBeUndefined(); res.end(req.url) }))
@@ -108,6 +112,7 @@ describe('trainer task network routes', () => {
     const port=await listen(createServer((_,res)=>{res.setHeader('content-length',bytes.length);res.end(bytes)}))
     const bridge=new TrainerNetworkBridge({...defaultTrainerNetworkSettings,mode:'system'},async()=> 'DIRECT');bridges.push(bridge)
     const proxy=new URL(await bridge.start())
+    expect(bridge.receiveSpeed(0)).toBeUndefined()
     const received=await new Promise<Buffer>((resolve,reject)=>{
       const req=request({hostname:proxy.hostname,port:proxy.port,method:'CONNECT',path:`127.0.0.1:${port}`,headers:{'proxy-authorization':authentication(proxy.href)},agent:false})
       req.on('connect',(_,socket)=>{
@@ -117,6 +122,7 @@ describe('trainer task network routes', () => {
       });req.on('error',reject);req.end()
     })
     const start=received.indexOf('\r\n\r\n')+4
+    expect(bridge.receiveSpeed(1000)).toBe(received.length)
     expect(received.length-start).toBe(bytes.length)
     expect(createHash('sha256').update(received.subarray(start)).digest('hex')).toBe(createHash('sha256').update(bytes).digest('hex'))
   })

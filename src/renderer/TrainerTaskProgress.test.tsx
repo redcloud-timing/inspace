@@ -24,3 +24,11 @@ it('does not invent a total size when the server has not reported one', () => {
   expect(html).not.toContain('估算')
   expect(html).toContain('64.0 KB/秒')
 })
+
+it('distinguishes FFmpeg output size from inbound network speed', () => {
+  const html = render({ ...base, detail: 'range', processedSeconds: 13, totalSeconds: 300,
+    downloadedBytes: 128 * 1024, speedBytesPerSecond: 512 * 1024 })
+  expect(html).toContain('已写入音频 128.0 KB')
+  expect(html).toContain('网络接收 512.0 KB/秒')
+  expect(html).not.toContain('已下载')
+})

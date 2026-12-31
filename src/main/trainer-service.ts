@@ -119,7 +119,15 @@ export class TrainerService {
     handle('list', () => this.getStore().list())
     handle('networkSettings', () => this.network.get())
     handle('saveNetworkSettings', value => { if (this.busy) throw new Error('请等待当前任务结束或先取消，再修改网络设置。'); return this.network.save(value) })
-    handle('taskProgress', () => this.latestProgress ? { ...this.latestProgress, elapsedSeconds: this.task ? (Date.now()-this.task.started)/1000 : this.latestProgress.elapsedSeconds } : undefined)
+    handle('taskProgress', () => {
+      const progress = this.latestProgress
+      if (!progress) return
+      const snapshot = { ...progress, elapsedSeconds: this.task ? (Date.now()-this.task.started)/1000 : progress.elapsedSeconds }
+      // FFmpeg reports encoded output bytes. Only the bridge sees actual incoming traffic.
+      if (progress.stage === 'downloading' && progress.processedSeconds !== undefined)
+        snapshot.speedBytesPerSecond = this.bridge?.receiveSpeed()
+      return snapshot
+    })
     handle('health', () => this.runtime.request('/api/capabilities'))
     handle('cancel', () => { if (this.task) this.stage('cancelled'); this.runtime.stop() })
     const saveMedia = (result: any, offset: number, url?: string, originalTitle?: string) => {

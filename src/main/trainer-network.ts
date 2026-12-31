@@ -66,6 +66,19 @@ function readSocket(socket: Socket, size?: number): Promise<Buffer> {
 export class TrainerNetworkBridge {
   lastFailure?: string
   private server?: Server
+  private receivedBytes = 0
+  private samples: { time: number; bytes: number }[] = []
+  private countReceived = (chunk: Buffer) => { this.receivedBytes += chunk.length }
+  // Count only inbound traffic once, across all connections in this task.
+  // CONNECT carries encrypted data, so this includes TLS overhead.
+  receiveSpeed(now = performance.now()): number | undefined {
+    this.samples = this.samples.filter(sample => now - sample.time <= 2500)
+    const first = this.samples[0]
+    if (!first || now - this.samples[this.samples.length - 1].time >= 250)
+      this.samples.push({ time: now, bytes: this.receivedBytes })
+    if (!first || now - first.time < 250) return undefined
+    return (this.receivedBytes - first.bytes) * 1000 / (now - first.time)
+  }
   private sockets = new Set<Socket>()
   private closed = false
   private secret = randomBytes(32).toString('hex')
@@ -181,7 +194,8 @@ export class TrainerNetworkBridge {
       upstream.once('error', () => client.destroy())
       // A clean upstream EOF must flush the client's queued bytes before closing.
       upstream.once('close', () => { if (!upstream.readableEnded) client.destroy() })
-      upstream.setTimeout(60000, () => upstream.destroy()); client.pipe(upstream); upstream.pipe(client); upstream.resume()
+      upstream.setTimeout(60000, () => upstream.destroy()); client.pipe(upstream)
+      upstream.on('data', this.countReceived); upstream.pipe(client); upstream.resume()
     } catch { client.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n') }
   }
   private async forward(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -194,7 +208,8 @@ export class TrainerNetworkBridge {
       const headers: IncomingHttpHeaders = { ...req.headers, host: target.host }; delete headers['proxy-authorization']; delete headers['proxy-connection']
       const agent = new Agent({ keepAlive: false }); agent.createConnection = () => upstream
       const outgoing = httpRequest({ hostname: hostOf(target), port: target.port || 80, method: req.method, path: target.pathname + target.search, headers, agent }, response => {
-        res.writeHead(response.statusCode || 502, response.headers); response.pipe(res)
+        res.writeHead(response.statusCode || 502, response.headers)
+        response.on('data', this.countReceived); response.pipe(res)
       })
       outgoing.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end() })
       outgoing.setTimeout(60000, () => outgoing.destroy()); res.once('close', () => { outgoing.destroy(); agent.destroy() }); req.pipe(outgoing); upstream.resume()

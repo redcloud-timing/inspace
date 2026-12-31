@@ -82,7 +82,8 @@ def ffmpeg_progress(path, seconds=None):
     FFmpeg writes its output audio faster than playing; total_size is the bytes
     already written. For re-encoded range downloads the selected range has a
     known media duration, so bytes/duration gives an estimated final size. The
-    estimate is only reported during a real download stage, never while the
+    write rate is used only for ETA. The network bridge measures receive speed.
+    The estimate is only reported during a real download stage, never while the
     same progress file is reused by the MP3 conversion or a local crop.
     """
     task = current_task.get()
@@ -126,8 +127,6 @@ def ffmpeg_progress(path, seconds=None):
                         sampled_bytes, sampled_at = size, now
                     last_bytes = size
                     metrics['downloadedBytes'] = size
-                    if speed is not None and math.isfinite(speed) and speed >= 0:
-                        metrics['speedBytesPerSecond'] = speed
                     # Ignore the first unstable sample; a re-encoded audio stream
                     # reaches its steady bitrate quickly and then estimates well.
                     if size > 0 and seconds and seconds > 0 and out >= min(1., seconds * .1):
