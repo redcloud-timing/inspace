@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-31 18:34 +08:00 | Codex | 项目优化方向调研
+
+- 目标／验收标准：结合现有代码和测试提出可单独验证的优化方向。
+- 完成：核对视频分句、档案存储、迁移范围和复习约定。候选首项是按自然句汇总 needsReview 或 estimated 的片段，支持跳转回听，保留原学习位置。另建议验证跨材料复用、书籍进度迁移和大档案写入性能。
+- 验证：pnpm exec vitest run src/shared/trainer.test.ts src/main/trainer.test.ts src/main/learning-transfer.test.ts src/renderer/VideoTrainer.test.tsx --maxWorkers=2，4 文件 48 项通过。
+- 提交：仅本条调研日志，无功能或调用链变更。
+- 未完成／下一步：建议先用多分块、旧材料和正常材料验证回听列表去重及定位。未实测性能或联网链路。
+- 注意／线索：git rev-parse --show-toplevel 确认根目录为 E:/inspace，AGENTS.md 中的旧目录名已过时。
+
 ## 2026-12-31 18:24 +08:00 | Codex | YouTube 截取速度与测速修复
 
 - 目标／验收标准：排查 0–5 分钟截取慢，区分网络接收与音频写入，验证实际请求、并发、时长、偏移和入库边界。
