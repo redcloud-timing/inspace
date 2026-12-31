@@ -4,7 +4,11 @@
 
 inspace brings ChatGPT web conversations, speaking practice, floating subtitles, dictionary lookup and learning records into one desktop app. It uses the ChatGPT website you are signed in to — no model API key is required. This project is not an official OpenAI product.
 
-[Download Windows x64 · v0.3.2](https://github.com/redcloud-timing/inspace/releases/download/v0.3.2/inspace-0.3.2-Setup.exe) · [中文](./README.md)
+[Download Windows x64 · v0.3.3](https://github.com/redcloud-timing/inspace/releases/download/v0.3.3/inspace-0.3.3-Setup.exe) · [中文](./README.md)
+
+## New in v0.3.3
+
+YouTube clipping downloads overlapping segments in parallel for supported HLS audio and uses bounded requests for compatible direct streams. FFmpeg progress separates network receive speed from encoded audio output.
 
 ## Download and install
 
@@ -18,11 +22,11 @@ Open inspace, click **Connect ChatGPT** in the sidebar, sign in to your ChatGPT 
 
 ## What works after installation?
 
-**The core app works out of the box.** The installer contains the desktop UI, local dictionaries and practice features; it does not require Python, FFmpeg or extra models:
+**The core app works out of the box.** The installer contains the desktop UI, dictionary tools and practice features; it does not require Python, FFmpeg or extra models:
 
 - ChatGPT web practice (text or website voice)
 - Conversation subtitles and floating subtitles
-- Local dictionary lookup and saved words/sentences
+- Saved words and sentences. Follow the in-app instructions to import Open Learner Dict for lookup.
 - Conversation archives, reviews, the learning center, vocabulary review and portable learning-data ZIP import/export
 
 ChatGPT practice and reviews require internet access and a ChatGPT web account.
@@ -35,6 +39,8 @@ Video training, Python, FFmpeg and Node.js are included. Recognition, alignment 
 - **Subtitles and learning:** read conversation subtitles in a floating window, use the local dictionary, save words and sentences, and review records in the learning center. Learning data can be exported as a ZIP and imported on another computer.
 - **Video speaking trainer:** blind listening, intensive listening, shadowing, full-video reading, text/PDF/DOCX materials, segment clipping, optional background-audio removal and Azure pronunciation assessment. Progress and results are kept in the learning center and do not require ChatGPT.
 
+- **EPUB reader:** continuous reading, sentence playback, looping and voice discussion. Book contents, reading progress, speech cache and the learning methods library are outside the transfer ZIP.
+
 ## First run
 
 1. Open inspace and click **Connect ChatGPT** in the sidebar.
@@ -44,6 +50,10 @@ Video training, Python, FFmpeg and Node.js are included. Recognition, alignment 
 5. End the session and complete the review. The transcript is saved before the review is requested.
 
 The ChatGPT part does not use an API key or local speech models. API-provider configuration, direct API conversations, Aliyun ASR and local VAD/TTS settings are not part of the current UI; legacy source markers in old archives remain readable.
+
+## Continuing development
+
+Pick a proposal from the [task list](docs/tasks.md). In a new chat in this checkout, say “Implement T06” or “Continue T06”. Run `node scripts/task.mjs 6` for scope, source paths, test commands and handoff notes. Omit the number for the list or use `--check` to validate references. See [AGENTS.md](AGENTS.md).
 
 ## Run from source
 

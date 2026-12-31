@@ -4,7 +4,11 @@
 
 inspace 把 ChatGPT 网页对话、英语口语练习、悬浮字幕、查词和学习记录放进一个桌面应用。它使用你自己的 ChatGPT 网页账号，不需要配置模型 API Key。本项目不是 OpenAI 官方产品。
 
-[直接下载 Windows x64 安装包 · v0.3.2](https://github.com/redcloud-timing/inspace/releases/download/v0.3.2/inspace-0.3.2-Setup.exe) · [English](./README.en.md)
+[直接下载 Windows x64 安装包 · v0.3.3](https://github.com/redcloud-timing/inspace/releases/download/v0.3.3/inspace-0.3.3-Setup.exe) · [English](./README.en.md)
+
+## v0.3.3 更新
+
+视频口语截取 YouTube 片段时，支持的 HLS 音轨只并发下载选区涉及的分片，兼容的直链分段请求。FFmpeg 模式分开显示网络接收速度和音频写入量。[版本说明](docs/releases/v0.3.3.md)
 
 ## 下载安装
 
@@ -18,11 +22,11 @@ inspace 把 ChatGPT 网页对话、英语口语练习、悬浮字幕、查词和
 
 ## 安装后能直接用吗？
 
-**核心功能可以直接使用。** 安装包已包含桌面界面、本地词典和练习功能，不需要安装 Python、FFmpeg 或额外模型：
+**核心功能可以直接使用。** 安装包已包含桌面界面、查词工具和练习功能，不需要安装 Python、FFmpeg 或额外模型：
 
 - ChatGPT 网页陪练（文字或网页语音）
 - 对话字幕、悬浮字幕
-- 本地词典查词、单词和句子收藏
+- 单词和句子收藏。使用 Open Learner Dict 查词前，按应用引导手动导入词库
 - 对话保存、复盘、学习中心、词汇复习和迁移包导入导出
 
 网页对话与复盘需要网络及 ChatGPT 账号，本地查词和浏览记录无需登录。
@@ -55,6 +59,10 @@ inspace 把 ChatGPT 网页对话、英语口语练习、悬浮字幕、查词和
 
 侧栏“视频口语”模块支持视频原声盲听听写、精听查词、录音跟读、整篇连读、文本/PDF/DOCX 材料、时间段截取、可选背景音去除和 Azure 音素评测。进度与结果会进入学习中心，收藏会保留原视频与句子来源。该模块不依赖 ChatGPT，从侧栏进入即可。
 
+### 书籍精读
+
+导入 EPUB 后可连续滚动阅读、点句朗读、单句循环或与 AI 讨论。语音陪读时点句只切换讨论内容，朗读需手动开始。学习迁移包不包含书籍正文、阅读进度、朗读缓存和独立学习方法库。
+
 ## 首次使用
 
 1. 打开 inspace，点击侧栏 **连接 ChatGPT**，按页面指引登录。
@@ -64,6 +72,18 @@ inspace 把 ChatGPT 网页对话、英语口语练习、悬浮字幕、查词和
 5. 结束练习并完成复盘，在学习页查看记录和收藏。
 
 ChatGPT 部分不需要 API Key，也不需要本地语音模型。原项目中的 API 直连、阿里云语音识别和本地 VAD/TTS 配置已不在当前界面中；历史记录里原有的来源标记仍可读取。
+
+## 接续开发
+
+在本仓库新开对话，发送 **做第 6 项** 或 **继续 T06**。查看[全部 28 项提案与进度](docs/tasks.md)。编号沿用原清单，任务独立选做。每次完成后在对应行记录结果和下一步。
+
+```powershell
+node scripts/task.mjs          # 只列编号、状态和标题
+node scripts/task.mjs 6        # 只看本项验收、代码地图摘要、测试和历史查询命令
+node scripts/task.mjs --check  # 检查编号和路径
+```
+
+命令只需 Node.js，离线只读。协作约定见 [AGENTS.md](AGENTS.md)，全局状态见[当前快照](docs/current-state.md)。
 
 ## 从源码运行
 
