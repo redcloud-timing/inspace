@@ -43,22 +43,46 @@ class SegmentationTests(unittest.TestCase):
         self.assertEqual([s['text'] for s in sentences], ['How are you?', 'I am fine.', 'Would you like to come with us?'])
         self.assertEqual([w['w'] for s in sentences for w in s['words']], [w['w'] for w in words])
 
-    def test_long_unpunctuated_speech_prefers_clause_and_pause(self):
+    def test_long_unpunctuated_sentence_stays_one_natural_sentence_with_playable_parts(self):
         text='I wanted to call you yesterday but I could not find my phone because I left it at the office when I went home after work'
         words=timed(text,step=.55)
         for w in words[6:]: w['t']+=.9
         sentences=segment_words(words,20)
         self.assertGreater(len(sentences),1)
-        self.assertTrue(sentences[0]['text'].endswith('yesterday'))
+        self.assertEqual({s['sentenceIndex'] for s in sentences}, {0})
+        self.assertEqual([s['sentencePart'] for s in sentences], list(range(1, len(sentences)+1)))
+        self.assertTrue(all(s['sentencePartCount']==len(sentences) for s in sentences))
         self.assertEqual(' '.join(s['text'] for s in sentences),text)
-        self.assertTrue(all(s['end']-s['start']<=14 for s in sentences))
-        self.assertTrue(all(not s['text'].endswith((' the',' to',' my')) for s in sentences))
+        self.assertTrue(all(w['w'] in text for s in sentences for w in s['words']))
 
-    def test_does_not_merge_across_long_silence_or_split_title_abbreviation(self):
+    def test_internal_comma_and_pause_do_not_split_a_punctuated_long_sentence(self):
+        words = timed('I wanted to call you yesterday, but I could not find my phone because I left it at the office.', step=.6)
+        for word in words[6:]:
+            word['t'] += .8
+        sentences = segment_words(words, 20)
+        self.assertEqual({s['sentenceIndex'] for s in sentences}, {0})
+        self.assertEqual(' '.join(s['text'] for s in sentences), ' '.join(w['w'] for w in words))
+        self.assertEqual([s['sentencePart'] for s in sentences], list(range(1, len(sentences)+1)))
+
+    def test_does_not_split_title_abbreviation_and_independent_sentences_keep_their_identity(self):
         words=timed('Dr. Smith is here.')+timed('Hello everyone.',start=20)
         sentences=segment_words(words,25)
         self.assertEqual([s['text'] for s in sentences], ['Dr. Smith is here.', 'Hello everyone.'])
+        self.assertEqual([s['sentenceIndex'] for s in sentences], [0, 1])
         self.assertTrue(all(s['end']-s['start']<3 for s in sentences))
+
+    def test_short_unpunctuated_sentences_use_a_conservative_long_pause_boundary(self):
+        words = timed('hello there', 0, .5)+timed('how are you', 3.5, .5)
+        sentences = segment_words(words, 6)
+        self.assertEqual([s['text'] for s in sentences], ['hello there', 'how are you'])
+        self.assertEqual([s['sentenceIndex'] for s in sentences], [0, 1])
+
+    def test_overlong_unpunctuated_speech_has_a_bounded_safety_split(self):
+        words = timed(' '.join(['word']*90), step=.5)
+        sentences = segment_words(words, 50)
+        self.assertGreater(len({s['sentenceIndex'] for s in sentences}), 1)
+        self.assertEqual(' '.join(s['text'] for s in sentences), ' '.join(w['w'] for w in words))
+        self.assertTrue(any(s['needsReview'] for s in sentences))
 
     def test_rejects_invalid_timings_instead_of_shaving_words(self):
         for second in [-1, .1, float('nan')]:
@@ -83,12 +107,13 @@ class SegmentationTests(unittest.TestCase):
         windows = cue_windows([(0,1,'Hello.'),(1,2,'Hello.'),(10,11,'Hello.')],12)
         self.assertEqual(' '.join(text for _,_,text in windows), 'Hello. Hello. Hello.')
 
-    def test_clause_split_keeps_common_modifiers_and_their_noun_together(self):
+    def test_long_clause_is_one_natural_sentence_while_playback_parts_keep_all_words(self):
         text = 'but Jazz musicians took the freedom allowed them by being marginalized to create this amazing expressiveness to the music'
         sentences = segment_words(timed(text, step=.65), 14)
         self.assertGreater(len(sentences), 1)
-        self.assertTrue(any('amazing expressiveness' in s['text'] for s in sentences))
-        self.assertTrue(all(not s['text'].endswith((' this', ' amazing', ' the', ' being')) for s in sentences))
+        self.assertEqual({s['sentenceIndex'] for s in sentences}, {0})
+        self.assertEqual(' '.join(s['text'] for s in sentences), text)
+        self.assertEqual([s['sentencePart'] for s in sentences], list(range(1, len(sentences)+1)))
 
     def test_floating_point_touching_words_do_not_trigger_review(self):
         local = [{'w':'One', 't':.1, 'd':.2, 'score':.9}, {'w':'two', 't':.3, 'd':.2, 'score':.9}]

@@ -1,6 +1,6 @@
 import { AnnotatedText } from './AnnotatedText'
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
-import { compareTrainerWords, trainerPlaybackRange, type TrainerMaterial, type TrainerMode, type TrainerHealth, type TrainerAssessment } from '../shared/trainer'
+import { compareTrainerWords, trainerPlaybackRange, trainerSentenceGroups, trainerSentenceGroupAt, trainerSentenceNumber, type TrainerSentenceGroup, type TrainerMaterial, type TrainerMode, type TrainerHealth, type TrainerAssessment } from '../shared/trainer'
 import './trainer.css'
 import { TrainerNetworkSettings } from './TrainerNetworkSettings'
 import { TrainerTaskProgress } from './TrainerTaskProgress'
@@ -70,7 +70,11 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
   const companionState = useRef<CompanionState | undefined>(undefined), navigating = useRef(false), leaving = useRef(false)
   const systemVoiceFallback = useRef(false)
   const taskStatus = useRef<HTMLDivElement>(null), taskGeneration = useRef(0)
-  const sentence = material?.sentences[material.progress.index], mode = material?.progress.mode
+  const mode = material?.progress.mode
+  const sentenceGroups = material ? trainerSentenceGroups(material.sentences) : []
+  const sentenceGroup = material ? trainerSentenceGroupAt(material.sentences, material.progress.index) : undefined
+  const sentence = sentenceGroup?.chunks[0]
+  const sentencePosition = sentenceGroup ? sentenceGroups.findIndex(g => g.first === sentenceGroup.first) : -1
   const refresh = async () => { const data = await api.list(); if (mounted.current) setLibrary(data.materials); return data.materials }
   const recordedPlayback = useRef<HTMLAudioElement | null>(null)
   const stop = (includeRecording = true) => {
@@ -95,6 +99,7 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
   }
   const change = (patch: Partial<TrainerMaterial['progress']>) => {
     const m = current.current; if (!m || navigating.current || leaving.current) return
+    if (patch.index !== undefined) patch = { ...patch, index: trainerSentenceGroupAt(m.sentences, patch.index).first }
     if (patch.index !== undefined || patch.mode !== undefined) cleanExercise(); else stop()
     persist({ ...m, progress: { ...m.progress, ...patch } })
     const active = companionState.current
@@ -106,7 +111,8 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
   }
   const open = (m: TrainerMaterial, sentenceId?: string) => {
     cleanExercise(); setError(''); setNotice(''); setImportFailed(false)
-    const index = sentenceId ? m.sentences.findIndex(s => s.id === sentenceId) : m.progress.index
+    const found = sentenceId ? m.sentences.findIndex(s => s.id === sentenceId) : m.progress.index
+    const index = trainerSentenceGroupAt(m.sentences, Math.max(0, found)).first
     persist({ ...m, progress: { ...m.progress, index: Math.max(0, index), ...(sentenceId ? { mode: 'listen' as const } : {}) } })
   }
   const leave = async () => {
@@ -192,14 +198,15 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
   const play = async (word?: string) => {
     const m = current.current; if (!m || recording || busy || companionBusy) return
     if (playing && !word) { stop(); return }
-    stop(); const token = playback.current, index = m.progress.index, flow = m.progress.mode === 'flow' && !word
-    const s = m.sentences[index]
+    stop(); const token = playback.current, index = trainerSentenceGroupAt(m.sentences, m.progress.index).first, flow = m.progress.mode === 'flow' && !word
+    const group = trainerSentenceGroupAt(m.sentences, index), targetChunks = flow ? m.sentences : group.chunks
+    const firstTarget = flow ? 0 : group.first
     setError('')
     try {
       await window.speaksub.companion?.pause()
       if (!mounted.current || token !== playback.current) return
       if ((!m.audio || word) && systemVoiceFallback.current) { await speakWithSystem(m, token, flow, word); return }
-      const generated = m.audio && !word ? undefined : await synth(word || (flow ? m.sentences.map(s => s.text).join(' ') : s.text), m)
+      const generated = m.audio && !word ? undefined : await synth(word || (flow ? m.sentences.map(s => s.text).join(' ') : group.text), m)
       const source = generated?.url ?? await api.media(m.id)
       if (!mounted.current || token !== playback.current) return
       const player = new Audio(source); audio.current = player; player.playbackRate = m.progress.rate
@@ -219,18 +226,37 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
         const time = player.currentTime
         if (time >= end) { finish(); return }
         if (!word) {
-          let si = index, wi = -1
+          let si = firstTarget, wi = -1
           if (generated) {
             const mark = generated.marks.findIndex(t => time >= t.t && time < t.t + t.d)
-            wi = mark
-            if (flow && mark >= 0) { si = 0; while (si < m.sentences.length - 1 && wi >= m.sentences[si].text.split(/\s+/).length) { wi -= m.sentences[si].text.split(/\s+/).length; si++ } }
+            if (mark >= 0) {
+              let remaining = mark
+              for (let offset = 0; offset < targetChunks.length; offset++) {
+                const count = targetChunks[offset].text.split(/\s+/).length
+                if (remaining < count || offset === targetChunks.length - 1) { si = firstTarget + offset; wi = Math.min(remaining, count - 1); break }
+                remaining -= count
+              }
+            }
           } else {
-            if (flow) si = m.sentences.findIndex(s => time >= (s.start ?? 0) && time < (s.end ?? 0))
+            if (flow) {
+              si = m.sentences.findIndex(s => time >= (s.start ?? 0) && time < (s.end ?? 0))
+              if (si < 0) si = m.sentences.reduce((last, s, i) => (s.start ?? 0) <= time ? i : last, -1)
+            } else {
+              let local = group.chunks.findIndex(s => time >= (s.start ?? 0) && time < (s.end ?? 0))
+              if (local < 0) local = group.chunks.reduce((last, s, i) => (s.start ?? 0) <= time ? i : last, 0)
+              si = group.first + local
+            }
             const selected = m.sentences[si]
-            if (selected?.words?.length) wi = selected.words.findIndex(w => time >= w.t && time < w.t + w.d)
+            if (selected?.words?.length) {
+              wi = selected.words.findIndex(w => time >= w.t && time < w.t + w.d)
+              if (wi < 0 && time >= (selected.start ?? 0)) wi = selected.words.length - 1
+            }
             else if (selected && time >= (selected.start ?? 0)) wi = Math.min(selected.text.split(/\s+/).length - 1, Math.floor((time - (selected.start ?? 0)) / Math.max(0.1, (selected.end ?? 0) - (selected.start ?? 0)) * selected.text.split(/\s+/).length))
           }
-          if (flow && si >= 0 && current.current?.id === m.id && current.current.progress.index !== si) persist({ ...current.current, progress: { ...current.current.progress, index: si } })
+          if (flow && si >= 0 && current.current?.id === m.id) {
+            const nextIndex = trainerSentenceGroupAt(current.current.sentences, si).first
+            if (current.current.progress.index !== nextIndex) persist({ ...current.current, progress: { ...current.current.progress, index: nextIndex } })
+          }
           setActiveWord(previous => previous?.sentence === si && previous.word === wi ? previous : { sentence: si, word: wi })
         }
         frame.current = requestAnimationFrame(tick)
@@ -257,7 +283,8 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
     const choices = synthesis.getVoices(), voice = choices.find(v => v.lang.replace('_', '-') === m.progress.accent) ?? choices.find(v => /^en[-_]/i.test(v.lang))
     if (!voice) throw new Error('标准发音服务暂不可用。请在 Windows 语言设置中安装英语语音后重试；视频原声不受影响。')
     setNotice(`在线标准发音暂不可用，已使用系统英语语音「${voice.name}」。系统语音可能与所选在线嗓音不同。`)
-    const indices = flow ? m.sentences.map((_, i) => i) : [m.progress.index]
+    const group = trainerSentenceGroupAt(m.sentences, m.progress.index)
+    const indices = flow ? m.sentences.map((_, i) => i) : group.chunks.map((_, i) => group.first + i)
     let cursor = 0
     const speakNext = () => {
       if (!mounted.current || token !== playback.current) return
@@ -276,11 +303,15 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
     }
     speakNext()
   }
-  const next = (delta: number) => { if (material && !busy && !recording) change({ index: (material.progress.index + delta + material.sentences.length) % material.sentences.length }) }
+  const next = (delta: number) => {
+    if (!material || busy || recording) return
+    const groups = trainerSentenceGroups(material.sentences), position = Math.max(0, groups.findIndex(g => g.first === trainerSentenceGroupAt(material.sentences, material.progress.index).first))
+    change({ index: groups[(position + delta + groups.length) % groups.length].first })
+  }
   const check = () => run('正在对比听写…', async () => {
     const m = current.current; if (!m) return
-    stop(); const token = generation.current, s = m.sentences[m.progress.index]
-    const words = await api.segment(typed, s.text), result = compareTrainerWords(s.text, words.join(' '))
+    stop(); const token = generation.current, group = trainerSentenceGroupAt(m.sentences, m.progress.index), s = group.chunks[0]
+    const words = await api.segment(typed, group.text), result = compareTrainerWords(group.text, words.join(' '))
     await api.attempt({ materialId: m.id, sentenceId: s.id, mode: 'blind', engine: 'dictation', text: words.join(' '), score: result.score })
     if (mounted.current && token === generation.current) { setTyped(words.join(' ')); setComparison(result) }
   })
@@ -290,7 +321,7 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
     stop(); setError(''); setAssessment(undefined); setComparison(undefined)
     if (recordingUrl.current) URL.revokeObjectURL(recordingUrl.current)
     recordingUrl.current = ''; setRecordUrl('')
-    const m = material, s = sentence, token = generation.current, selectedEngine = engine
+    const m = material, group = trainerSentenceGroupAt(material.sentences, material.progress.index), s = group.chunks[0], reference = group.text, token = generation.current, selectedEngine = engine
     job.current = true; setBusy('正在打开麦克风…')
     try {
       await window.speaksub.companion?.pause()
@@ -313,14 +344,14 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
         void run(selectedEngine === 'azure' ? '正在分析音素发音…' : '正在本地识别（首次需要准备模型）…', async () => {
           let usedEngine = selectedEngine
           let result: Awaited<ReturnType<typeof api.record>>
-          const request = { audio: new Uint8Array(await blob.arrayBuffer()), mime: rec.mimeType, reference: s.text, accent: m.progress.accent, engine: selectedEngine }
+          const request = { audio: new Uint8Array(await blob.arrayBuffer()), mime: rec.mimeType, reference, accent: m.progress.accent, engine: selectedEngine }
           try { result = await api.record(request) }
           catch (e) {
             if (selectedEngine !== 'azure' || !/quota|forbidden|exceed|403|429|未配置/i.test(message(e))) throw e
             usedEngine = 'whisper'; result = await api.record({ ...request, engine: 'whisper' })
             if (mounted.current) { setEngine('whisper'); setNotice('Azure 暂不可用，已改用本地文字匹配；这不是发音评分。') }
           }
-          const comparison = compareTrainerWords(s.text, result.text)
+          const comparison = compareTrainerWords(reference, result.text)
           await api.attempt({ materialId: m.id, sentenceId: s.id, mode: 'shadow', engine: usedEngine, text: result.text, score: result.assessment?.scores?.pronunciation ?? comparison.score, assessment: result.assessment })
           if (mounted.current && token === generation.current) { setAssessment(result.assessment); setComparison(result.assessment ? undefined : comparison); setTyped(result.text) }
         }).finally(() => { resolveRecord.current?.(); resolveRecord.current = undefined })
@@ -330,9 +361,10 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
     finally { job.current = false; if (mounted.current) setBusy('') }
   }
   const lookupWord = (raw: string, si: number) => {
-    const sourceSentence = current.current?.sentences[si]; if (!sourceSentence) return
+    const openMaterial = current.current; if (!openMaterial?.sentences[si]) return
+    const group = trainerSentenceGroupAt(openMaterial.sentences, Math.max(0, si))
     const word = raw.trim().replace(/^[^A-Za-z]+|[^A-Za-z']+$/g, ''); if (!word) return
-    setLookup({ word, context: sourceSentence.text, sentenceId: sourceSentence.id })
+    setLookup({ word, context: group.text, sentenceId: group.chunks[0].id })
   }
   const lookupSentenceSelection = (event: ReactMouseEvent<HTMLDivElement>) => {
     const container = event.currentTarget
@@ -342,9 +374,10 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
       const rawIndex = selected.unit.dataset.trainerSentence
       const sentenceIndex = rawIndex === undefined ? material?.progress.index : Number(rawIndex)
       if (sentenceIndex === undefined) return
-      const source = current.current?.sentences[sentenceIndex]
-      if (!source) return
-      setLookup({ word: selected.text, context: source.text, sentenceId: source.id })
+      const openMaterial = current.current
+      if (!openMaterial) return
+      const group = trainerSentenceGroupAt(openMaterial.sentences, Math.max(0, sentenceIndex)), source = group.chunks[0]
+      setLookup({ word: selected.text, context: group.text, sentenceId: source.id })
       window.getSelection()?.removeAllRanges()
     }, 0)
   }
@@ -362,7 +395,8 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
   const favorite = (term?: string, sentenceId?: string) => run('正在保存卡片…', async () => { if (!material || !sentence) return; await api.favorite(material.id, sentenceId ?? sentence.id, term); setNotice('已保存到学习中心，卡片保留原文和视频来源。') })
   useEffect(() => {
     if (mode !== 'flow' || activeWord === undefined || activeWord.sentence < 0) return
-    document.querySelector(`[data-trainer-sentence="${activeWord.sentence}"]`)?.scrollIntoView?.({ block: 'nearest' })
+    const activeGroup = material ? trainerSentenceGroupAt(material.sentences, activeWord.sentence) : undefined
+    document.querySelector(`[data-trainer-sentence="${activeGroup?.first ?? activeWord.sentence}"]`)?.scrollIntoView?.({ block: 'nearest' })
   }, [mode, activeWord?.sentence])
   const importMedia = (local = false) => {
     let start: number | undefined, end: number | undefined, link = ''
@@ -394,7 +428,12 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
     if (updated && importFailed && mounted.current) importMedia()
   }
   const advancedSettings = <details className="vt-panel"><summary>视频登录与发音评测设置</summary>{material && loginPanel}<p>已有 Cookie 文件也可手动导入。Azure 用于可选发音评测。</p><button className="sh-secondary" disabled={!!busy || videoLoginBusy} onClick={() => void importLogin()}>{importFailed ? '导入 cookies.txt 并重试' : '导入 cookies.txt'}</button><form onSubmit={e => { e.preventDefault(); void run('正在保存发音评测配置…', async () => { await api.configureAzure(key, region); setKey(''); setHealth(await api.health()); setEngine('azure'); setNotice('Azure 配置已保存。') }) }}><div className="vt-row"><label>Azure 密钥<input type="password" autoComplete="off" value={key} onChange={e => setKey(e.target.value)} required/></label><label>区域<input value={region} onChange={e => setRegion(e.target.value)} required/></label><button className="sh-secondary" disabled={!!busy}>保存配置</button></div></form><small>{health ? `${health.azure ? 'Azure 已配置' : 'Azure 未配置'} · ${health.ffmpeg ? '音频工具就绪' : '缺少 FFmpeg'} · ${health.demucs ? '人声分离可用' : '人声分离依赖未安装'}` : '正在检测训练环境…'}</small><button className="sh-link" disabled={!!busy} onClick={() => void run('正在检测…', async () => { setHealth(await api.health()); setVoices(await api.voices()); systemVoiceFallback.current = false })}>重新检测</button></details>
-  const renderWords = (s: TrainerMaterial['sentences'][number], si: number) => <AnnotatedText key={`${material!.id}:${s.id}`} text={s.text} source={{ type: 'material', materialId: material!.id, sentenceId: s.id }} disabled={!!busy || recording || companionBusy} onStart={stop}>{s.text.split(/\s+/).map((word, wi) => <button className={activeWord?.sentence === si && activeWord.word === wi ? 'vt-word active' : 'vt-word'} key={wi} onClick={() => void lookupWord(word, si)}>{word}</button>)}</AnnotatedText>
+  const renderWords = (group: TrainerSentenceGroup) => {
+    const first = group.chunks[0]
+    return <AnnotatedText key={`${material!.id}:${first.id}`} text={group.text} source={{ type: 'material', materialId: material!.id, sentenceId: first.id }} disabled={!!busy || recording || companionBusy} onStart={stop}>
+      {group.chunks.map((chunk, offset) => <span className="vt-sentence-part" key={chunk.id}>{offset > 0 && ' '}{chunk.text.split(/\s+/).map((word, wi) => <span key={wi}>{wi > 0 && ' '}<button className={activeWord?.sentence === group.first + offset && activeWord.word === wi ? 'vt-word active' : 'vt-word'} onClick={() => void lookupWord(word, group.first + offset)}>{word}</button></span>)}</span>)}
+    </AnnotatedText>
+  }
   return <section className={`vt-page${material ? ' vt-learning' : ''}`}>
     <div className={material ? `vt-study-columns ${companionCollapsed ? 'companion-collapsed' : ''}` : undefined}><div className="vt-training">
     <header className="sh-page-heading"><h1>视频口语训练</h1><button className="sh-link" disabled={companionActive || companionBusy || !!busy || videoLoginBusy} onClick={onLearning}>学习回顾 ↗</button></header>
@@ -407,7 +446,7 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
           <fieldset disabled={!!busy || videoLoginBusy}>
             <label>视频链接<input required type="text" inputMode="url" aria-label="视频链接" value={url} maxLength={4000}
               onChange={e => { setUrl(e.target.value); setNotice('') }} placeholder="粘贴 YouTube、哔哩哔哩或其他视频链接"/></label>
-            {savedVideo && <button type="button" className="sh-link vt-existing" onClick={() => open(savedVideo)}>继续已保存的练习 · {savedVideo.title}（第 {savedVideo.progress.index + 1} 句）</button>}
+            {savedVideo && <button type="button" className="sh-link vt-existing" onClick={() => open(savedVideo)}>继续已保存的练习 · {savedVideo.title}（第 {trainerSentenceNumber(savedVideo.sentences, savedVideo.progress.index)} 句）</button>}
             <div className="vt-row vt-clip">
               <label>从<input inputMode="numeric" value={from} onChange={e => setFrom(e.target.value)} onBlur={() => setFrom(formatTimeInput(from))} placeholder="0:00" aria-label="截取开始时间" aria-describedby="vt-time-help"/></label>
               <label>到<input inputMode="numeric" value={to} onChange={e => setTo(e.target.value)} onBlur={() => setTo(formatTimeInput(to))} placeholder="结束时间" aria-label="截取结束时间" aria-describedby="vt-time-help"/></label>
@@ -426,14 +465,14 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
       </section>
       <details className="vt-panel"><summary>也可以导入英文文本、PDF 或 Word</summary><label>材料标题<input value={title} onChange={e => setTitle(e.target.value)} maxLength={1000}/></label><textarea aria-label="训练文本" value={input} onChange={e => setInput(e.target.value)} maxLength={500000} placeholder="粘贴英文段落，每句一行或用句号分隔。"/><div className="vt-row"><button className="sh-primary" disabled={!!busy || !input.trim()} onClick={() => void run('正在保存材料…', async () => { const m = await api.importText(input, title); await refresh(); if (mounted.current) open(m) })}>拆成句子开始练</button><button className="sh-secondary" disabled={!!busy} onClick={() => void run('正在读取文档…', async () => { const m = await api.importDocument(); if (m) { await refresh(); if (mounted.current) open(m) } })}>导入 PDF / DOCX</button></div><small>文字材料使用标准合成发音；扫描 PDF 暂不支持 OCR。</small></details>
       <section className="vt-library"><div className="vt-row"><h2>接着上次练</h2>{library.length > 3 && <input aria-label="搜索材料" type="search" placeholder="搜索材料标题" value={query} onChange={e => setQuery(e.target.value)}/>}</div>
-        {library.length > 0 && !shown.length && <p>没有匹配的材料。</p>}{!library.length && <p className="sh-muted">导入的材料和练习进度会保存在这里。</p>}{shown.map(m => <article key={m.id}><button className="vt-material" disabled={!!busy || videoLoginBusy} onClick={() => open(m)}><small>{m.kind === 'video' ? '视频原声' : m.kind === 'document' ? '文档' : '文本'} · {m.sentences.length} 句</small><strong>{m.title}</strong><span>第 {m.progress.index + 1} 句 · {modes[m.progress.mode]} · {new Date(m.updatedAt).toLocaleDateString('zh-CN')}</span></button><button className="sh-link" disabled={!!busy} onClick={() => { if (window.confirm('删除这份材料和训练记录？已收藏的卡片会保留。')) void run('正在删除…', async () => { await api.remove(m.id); setQuery(''); await refresh() }) }}>删除</button></article>)}</section>
+        {library.length > 0 && !shown.length && <p>没有匹配的材料。</p>}{!library.length && <p className="sh-muted">导入的材料和练习进度会保存在这里。</p>}{shown.map(m => <article key={m.id}><button className="vt-material" disabled={!!busy || videoLoginBusy} onClick={() => open(m)}><small>{m.kind === 'video' ? '视频原声' : m.kind === 'document' ? '文档' : '文本'} · {trainerSentenceGroups(m.sentences).length} 句</small><strong>{m.title}</strong><span>第 {trainerSentenceNumber(m.sentences, m.progress.index)} 句 · {modes[m.progress.mode]} · {new Date(m.updatedAt).toLocaleDateString('zh-CN')}</span></button><button className="sh-link" disabled={!!busy} onClick={() => { if (window.confirm('删除这份材料和训练记录？已收藏的卡片会保留。')) void run('正在删除…', async () => { await api.remove(m.id); setQuery(''); await refresh() }) }}>删除</button></article>)}</section>
     </> : <>
       <div className="vt-material-heading"><button className="sh-link" disabled={!!busy || companionBusy} onClick={() => void leave()}>← 返回材料与导入</button><h2 className="vt-title">{material.title}</h2></div>
       <div className="vt-modes" role="group" aria-label="训练方式">{Object.entries(modes).map(([key, label]) => <button key={key} disabled={!!busy || recording || companionBusy} aria-pressed={mode === key} onClick={() => change({ mode: key as TrainerMode })}>{label}</button>)}</div>
       <div className="vt-study-exercise"><section className="vt-panel vt-workout"><div className="vt-toolbar"><button className="sh-primary" disabled={!!busy || recording || companionBusy} onClick={() => void play()}>{playing ? '暂停' : material.audio ? '播放原声' : '播放标准发音'}</button><label>语速<select aria-label="播放语速" value={material.progress.rate} disabled={recording} onChange={e => change({ rate: Number(e.target.value) })}>{[0.5, 0.65, 0.8, 1, 1.2, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}</select></label><button className="sh-secondary" aria-pressed={material.progress.loop} onClick={() => change({ loop: !material.progress.loop })}>循环{material.progress.loop ? '：开' : '：关'}</button></div>
-        <div className="vt-progress"><i style={{ width: `${(material.progress.index + 1) / material.sentences.length * 100}%` }}/></div>
+        <div className="vt-progress"><i style={{ width: `${(sentencePosition + 1) / sentenceGroups.length * 100}%` }}/></div>
         <div className="vt-workout-body">
-        {mode === 'blind' && !comparison ? <div className="vt-blind"><span>先听听，声音里藏着哪些词？</span><p>原文暂时收起。可以重复播放、放慢速度，也可以打开循环。</p></div> : mode === 'flow' ? <div className="vt-flow" onMouseUp={lookupSentenceSelection}>{material.sentences.map((s, i) => <p data-trainer-sentence={i} className={activeWord?.sentence === i ? 'current' : ''} key={s.id}><button className="vt-line-number" onClick={() => change({ index: i, mode: 'listen' })}>{i + 1}</button>{renderWords(s, i)}</p>)}</div> : <div className="vt-sentence" onMouseUp={lookupSentenceSelection}>{sentence && renderWords(sentence, material.progress.index)}</div>}
+        {mode === 'blind' && !comparison ? <div className="vt-blind"><span>先听听，声音里藏着哪些词？</span><p>原文暂时收起。可以重复播放、放慢速度，也可以打开循环。</p></div> : mode === 'flow' ? <div className="vt-flow" onMouseUp={lookupSentenceSelection}>{sentenceGroups.map((group, i) => <p data-trainer-sentence={group.first} className={activeWord && activeWord.sentence >= group.first && activeWord.sentence <= group.last ? 'current' : ''} key={group.chunks[0].id}><button className="vt-line-number" onClick={() => change({ index: group.first, mode: 'listen' })}>{i + 1}</button>{renderWords(group)}</p>)}</div> : <div className="vt-sentence" onMouseUp={lookupSentenceSelection}>{sentenceGroup && renderWords(sentenceGroup)}</div>}
         {mode === 'blind' && <><textarea autoFocus aria-label="听写答案" value={typed} maxLength={10000} disabled={!!busy} onChange={e => { setTyped(e.target.value); setComparison(undefined) }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (comparison) next(1); else void check() } }} placeholder="打出听到的内容，不打空格也可以。Enter 对比，再 Enter 下一句。"/><button className="sh-primary" disabled={!!busy || !typed.trim()} onClick={() => void check()}>对比答案</button></>}
         {mode === 'shadow' && <div className="vt-record"><div className="vt-row"><label>评测方式<select value={engine} disabled={recording || !!busy} onChange={e => setEngine(e.target.value as 'azure' | 'whisper')}><option value="whisper">本地文字匹配</option><option value="azure">Azure 音素评测{!health?.azure ? '（需配置）' : ''}</option></select></label><button className="sh-primary" disabled={!!busy} onClick={() => void record()}>{recording ? '■ 停止录音并评测' : '● 开始录音跟读'}</button></div><small>{recording ? '正在录音，最长两分钟。' : engine === 'whisper' ? '基础模式识别你说的词，不代表发音准确度。首次使用会下载本地模型。' : '录音会发送至 Azure，获得音素、准确度、流利度、完整度和韵律反馈。'}</small>{recordUrl && <label>听听自己的录音<audio ref={recordedPlayback} onPlay={event => {
         const player = event.currentTarget
@@ -443,12 +482,13 @@ export function VideoTrainer({ initial, onLearning }: { initial?: { materialId: 
       }} controls src={recordUrl}/></label>}</div>}
         {comparison && <div className="vt-feedback"><strong>{comparison.score}% {mode === 'blind' ? '听写匹配' : '文字匹配（非发音评分）'}</strong><div>{comparison.words.map((w, i) => <span key={i} className={`vt-diff ${w.kind}`} title={{ correct: '正确', wrong: `听写：${w.actual}`, missing: '漏词', extra: '多写' }[w.kind]}>{w.kind === 'extra' ? `+${w.actual}` : w.kind === 'wrong' ? `${w.actual} → ${w.expected}` : w.expected}</span>)}</div><small>绿色：正确 · 红色：错词 · 虚线：漏词 · 灰色：多写</small></div>}
         {assessment && <div className="vt-feedback"><p>识别到：{assessment.recognized}</p><div className="vt-scores">{Object.entries(assessment.scores ?? {}).map(([key, value]) => <div key={key}><small>{{ pronunciation: '发音综合', accuracy: '准确度', fluency: '流利度', completeness: '完整度', prosody: '韵律' }[key] ?? key}</small><strong>{value ?? '—'}</strong></div>)}</div><div className="vt-phonemes">{assessment.words?.map((word, i) => <details key={i} className={(word.accuracy ?? 0) < 60 ? 'weak' : ''}><summary>{word.word} · {word.accuracy ?? '—'} {word.error !== 'None' ? word.error : ''}</summary>{word.phonemes.map((p, j) => <span key={j}>{p.p} {p.score}</span>)}</details>)}</div></div>}
-        {(sentence?.needsReview || sentence?.timing === 'estimated') && <small>本段时间为估算，建议回听核对。</small>}
+        {sentenceGroup && sentenceGroup.chunks.length > 1 && <small>本句较长，播放时分 {sentenceGroup.chunks.length} 段；训练和收藏保持完整句。</small>}
+        {sentenceGroup?.chunks.some(chunk => chunk.needsReview || chunk.timing === 'estimated') && <small>本段时间为估算或自动切分，建议回听核对。</small>}
       {lookup && <DictionaryPopover key={`${lookup.sentenceId}-${lookup.word}`} query={lookup.word} sentence={lookup.context} favoriteTerm={lookup.word} onFavorite={term => favorite(term, lookup.sentenceId)} onClose={() => setLookup(undefined)} className="vt-panel vt-lookup"/>}
       <details className="vt-panel vt-exercise-settings"><summary>练习设置</summary><details className="vt-panel"><summary>标准发音设置</summary><div className="vt-row"><label>口音<select value={material.progress.accent} onChange={e => change({ accent: e.target.value as 'en-US' | 'en-GB', voice: e.target.value === 'en-US' ? 'en-US-AvaNeural' : 'en-GB-SoniaNeural' })}><option value="en-US">美音</option><option value="en-GB">英音</option></select></label><label>嗓音<select value={material.progress.voice} onChange={e => change({ voice: e.target.value })}>{(voices[material.progress.accent] ?? [{ id: material.progress.voice, label: material.progress.voice }]).map(v => <option key={v.id} value={v.id}>{v.label}</option>)}</select></label></div></details>{advancedSettings}</details>
       </div>
       {(mode !== 'blind' || comparison) && <div className="vt-exercise-tools"><button className="sh-link" disabled={!!busy || recording || companionBusy} onClick={() => void favorite()}>＋ 收藏当前句</button></div>}
-      <footer className="vt-sentence-nav"><button className="sh-secondary" disabled={!!busy || recording || companionBusy || material.progress.index === 0} onClick={() => next(-1)}>← 上一句</button><label>第<select aria-label="跳到句子" value={material.progress.index} disabled={!!busy || recording || companionBusy} onChange={e => change({ index: Number(e.target.value) })}>{material.sentences.map((_, i) => <option key={i} value={i}>{i + 1}</option>)}</select> / {material.sentences.length} 句</label><button className="sh-secondary" disabled={!!busy || recording || companionBusy || material.progress.index === material.sentences.length - 1} onClick={() => next(1)}>下一句 →</button></footer>
+      <footer className="vt-sentence-nav"><button className="sh-secondary" disabled={!!busy || recording || companionBusy || sentencePosition <= 0} onClick={() => next(-1)}>← 上一句</button><label>第<select aria-label="跳到句子" value={sentenceGroup?.first ?? 0} disabled={!!busy || recording || companionBusy} onChange={e => change({ index: Number(e.target.value) })}>{sentenceGroups.map((group, i) => <option key={group.chunks[0].id} value={group.first}>{i + 1}</option>)}</select> / {sentenceGroups.length} 句</label><button className="sh-secondary" disabled={!!busy || recording || companionBusy || sentencePosition >= sentenceGroups.length - 1} onClick={() => next(1)}>下一句 →</button></footer>
       </section></div>
     </>}
     {!material && advancedSettings}

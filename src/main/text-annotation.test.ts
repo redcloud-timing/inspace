@@ -71,4 +71,16 @@ describe('annotation capture and persistence', () => {
     expect(notebook.snapshot().cards[0].sourceSelection).toBeUndefined()
     expect(notebook.snapshot().cards[0].annotation).toBe(request.annotation)
   })
+  it('annotates words in any playable chunk against the full natural sentence', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'speakhub-annotation-group-'))
+    const store = new SpeakSubStore(directory), trainer = new TrainerStore(join(directory, 'trainer'))
+    const a1 = randomUUID(), a2 = randomUUID()
+    const material = trainer.add({ title: 'Long sentence', kind: 'video', offset: 0, audio: 'a.mp3', sentences: [
+      { id: a1, text: 'What are you', start: 1, end: 2, sentenceIndex: 0, sentencePart: 1, sentencePartCount: 2 },
+      { id: a2, text: 'up to?', start: 2, end: 3, sentenceIndex: 0, sentencePart: 2, sentencePartCount: 2 }
+    ] })
+    const card = saveTextAnnotation({ source: { type: 'material', materialId: material.id, sentenceId: a1 }, sourceText: 'What are you up to?', words: [3, 4], annotation: '最近在忙什么' }, store, trainer)
+    expect(store.notebook.snapshot().events.find(event => event.cardId === card.id)?.materialSource).toMatchObject({ materialId: material.id, sentenceId: a1, quote: 'What are you up to?', start: 1 })
+    expect(card.title).toBe('up to')
+  })
 })

@@ -4,7 +4,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeF
 import { join, basename } from 'node:path'
 import { Readable } from 'node:stream'
 import { z } from 'zod'
-import { splitTrainerText, assessmentSchema, trainerSentenceSchema } from '../shared/trainer'
+import { splitTrainerText, assessmentSchema, trainerSentenceSchema, trainerSentenceGroups } from '../shared/trainer'
 import { videoAddress, youtubeVideoId } from '../shared/video-login'
 import { TrainerStore } from './trainer-store'
 import { TrainerRuntime } from './trainer-runtime'
@@ -202,12 +202,14 @@ export class TrainerService {
     handle('remove', id => { const parsed = uuid.parse(id); if (this.materialInUse(parsed)) throw new Error('请先结束这份材料的 AI 陪练，再删除材料。'); return this.getStore().remove(parsed) })
     handle('attempt', input => this.getStore().attempt(input))
     handle('favorite', (id, sentenceId, term) => {
-      const material = this.getStore().get(uuid.parse(id)), sentence = material.sentences.find(s => s.id === uuid.parse(sentenceId))
-      if (!sentence) throw new Error('来源句子不存在。')
-      const title = term === undefined ? sentence.text : z.string().trim().min(1).max(500).parse(term)
-      if (!sentence.text.toLowerCase().includes(title.toLowerCase())) throw new Error('收藏内容必须来自当前句子。')
-      this.notebook().captureMaterial({ title: title.slice(0, 500), kind: term && !/\s/.test(title) ? 'word' : 'expression', example: sentence.text.slice(0, 1500), examplePinned: true,
-        materialSource: { materialId: id, sentenceId, title: material.title, quote: sentence.text, url: material.url, start: sentence.start === undefined ? undefined : material.offset + sentence.start } })
+      const material = this.getStore().get(uuid.parse(id)), selected = material.sentences.find(s => s.id === uuid.parse(sentenceId))
+      if (!selected) throw new Error('来源句子不存在。')
+      const group = trainerSentenceGroups(material.sentences).find(g => g.chunks.some(c => c.id === selected.id))!
+      const sentence = group.chunks[0]
+      const title = term === undefined ? group.text : z.string().trim().min(1).max(500).parse(term)
+      if (!group.text.toLowerCase().includes(title.toLowerCase())) throw new Error('收藏内容必须来自当前句子。')
+      this.notebook().captureMaterial({ title: title.slice(0, 500), kind: term && !/\s/.test(title) ? 'word' : 'expression', example: group.text.slice(0, 1500), examplePinned: true,
+        materialSource: { materialId: id, sentenceId: sentence.id, title: material.title, quote: group.text, url: material.url, start: sentence.start === undefined ? undefined : material.offset + sentence.start } })
     })
     handle('media', id => { const material = this.getStore().get(uuid.parse(id)); if (!material.audio) throw new Error('材料没有原声音频。'); return `speakhub-media://trainer/${material.id}` })
     handle('tts', (value, accent, voice) => this.audioCache.get(z.string().trim().min(1).max(500000).parse(value), z.enum(['en-US', 'en-GB']).parse(accent), z.string().regex(/^en-(US|GB)-[A-Za-z]+Neural$/).parse(voice)))

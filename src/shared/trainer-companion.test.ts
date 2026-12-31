@@ -8,7 +8,7 @@ function material(count: number, length = 35): TrainerMaterial {
     sentences: Array.from({ length: count }, (_, i) => ({ id: randomUUID(), text: `Sentence ${i + 1}: ${'a'.repeat(length)}.` })),
     progress: { index: 0, mode: 'listen', rate: 1, loop: false, accent: 'en-US', voice: 'en-US-AvaNeural' } }
 }
-const data = (prompt: string) => JSON.parse(prompt.slice(prompt.lastIndexOf('\n{\n') + 1)) as { scope: string; current: number; currentText: string; content: string[]; providedRange: number[] }
+const data = (prompt: string) => JSON.parse(prompt.slice(prompt.lastIndexOf('\n{\n') + 1)) as { scope: string; total: number; current: number; currentText: string; content: string[]; providedRange: number[] }
 
 describe('numbered companion material delivery', () => {
   it('sends a complete short article once and only a progress message on subsequent moves', () => {
@@ -49,5 +49,23 @@ describe('numbered companion material delivery', () => {
   it('rejects oversized composed prompts explicitly even with custom templates', () => {
     const m = material(9, 9900)
     expect(() => companionMaterial(m, m.sentences[0].id, 'flow', true)).toThrow('没有截断')
+  })
+  it('numbers natural sentences once while accepting any of their playable chunks', () => {
+    const m = material(3)
+    m.sentences.forEach((sentence, index) => { sentence.sentenceIndex = index < 2 ? 0 : 1 })
+    const initial = companionMaterial(m, m.sentences[1].id, 'listen', true)
+    expect(initial.coverage).toEqual({ first: 0, last: 1, total: 2 })
+    expect(initial.source).toMatchObject({ sentenceId: m.sentences[0].id, index: 0, quote: `${m.sentences[0].text} ${m.sentences[1].text}` })
+    const payload = data(initial.prompt)
+    expect(payload.total).toBe(2)
+    expect(payload.current).toBe(1)
+    expect(payload.currentText).toBe(initial.source.quote)
+    expect(payload.content).toEqual([
+      `[001] ${m.sentences[0].text} ${m.sentences[1].text}`,
+      `[002] ${m.sentences[2].text}`
+    ])
+    const next = companionMaterial(m, m.sentences[1].id, 'listen', false)
+    expect(next.prompt).toContain('接下来进行到第 1 句')
+    expect(companionMaterial(m, m.sentences[2].id, 'listen', false).prompt).toContain('接下来进行到第 2 句')
   })
 })

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { trainerModeSchema, type TrainerMaterial, type TrainerMode } from './trainer'
+import { trainerModeSchema, trainerSentenceGroups, type TrainerMaterial, type TrainerMode } from './trainer'
 import { resolvePromptTemplate, type PromptOverrides } from './prompt-templates'
 
 export const companionSourceSchema = z.object({
@@ -21,22 +21,23 @@ export const companionFlowRules = '编号原文仅供学习参考，保留整篇
 
 /** Build only from the trusted material store, never accept renderer-supplied article text. */
 export function companionMaterial(material: TrainerMaterial, sentenceId: string, mode: TrainerMode, initial: boolean, overrides: PromptOverrides = {}) {
-  const index = material.sentences.findIndex(s => s.id === sentenceId)
+  const groups = trainerSentenceGroups(material.sentences)
+  const index = groups.findIndex(group => group.chunks.some(sentence => sentence.id === sentenceId))
   if (index < 0) throw new Error('这句话已不存在，请重新打开材料。')
-  const sentence = material.sentences[index]
-  const source = companionSourceSchema.parse({ materialId: material.id, sentenceId, mode, title: material.title, index,
-    quote: sentence.text, url: material.url, start: sentence.start === undefined ? undefined : material.offset + sentence.start })
-  const total = material.sentences.length
-  const numbered = (i: number) => `[${String(i + 1).padStart(3, '0')}] ${material.sentences[i].text}`
+  const group = groups[index], sentence = group.chunks[0]
+  const source = companionSourceSchema.parse({ materialId: material.id, sentenceId: sentence.id, mode, title: material.title, index,
+    quote: group.text, url: material.url, start: sentence.start === undefined ? undefined : material.offset + sentence.start })
+  const total = groups.length
+  const numbered = (i: number) => `[${String(i + 1).padStart(3, '0')}] ${groups[i].text}`
   const first = 0, last = total - 1
   const coverage: CompanionCoverage = { first, last, total }
-  const content = material.sentences.map((_, i) => numbered(i))
+  const content = groups.map((_, i) => numbered(i))
   const progress = resolvePromptTemplate('video.context', overrides).replaceAll('{{sentence}}', String(index + 1))
   const prompt = initial ? [resolvePromptTemplate('video.start', overrides),
     resolvePromptTemplate('video.general', overrides), resolvePromptTemplate(`video.${mode}`, overrides),
     resolvePromptTemplate('video.opening', overrides), resolvePromptTemplate('video.materialRules', overrides),
     mode === 'flow' ? companionFlowRules : companionPositionRules,
-    JSON.stringify({ title: material.title, scope: '完整文章', total, providedRange: [1, total], current: index + 1, currentText: sentence.text, content }, null, 2)].join('\n\n')
+    JSON.stringify({ title: material.title, scope: '完整文章', total, providedRange: [1, total], current: index + 1, currentText: group.text, content }, null, 2)].join('\n\n')
     : [`接下来进行到第 ${index + 1} 句。`, progress, resolvePromptTemplate('video.followup', overrides)].filter((value, i, rows) => rows.indexOf(value) === i).join('\n')
   if (prompt.length > 72_000) throw new Error('材料与提示词超过本次网页发送上限（72,000 字符），没有截断发送。请缩短自定义提示词或导入较短的视频区间后再聊。')
   return { source, prompt, coverage }

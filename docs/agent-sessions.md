@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-31 14:30 +08:00 | DSH（DeepSeek Harness） | 视频口语自然句分组与播放分块实现
+
+- 目标／验收标准：解决视频口语“一句被切成两句、短句被误并”的分句问题，把自然句边界与练习播放块分开：自然句只在句末标点或 ≥2.5 秒长停顿处结束，逗号／从句提示／短停顿／普通长度限制不再切句；超长自然句内部切成可播放块，但训练卡、提示预览、复盘、AI 陪练、收藏与批注保持完整自然句；旧材料兼容，不操作真实账号或 `tmp/dev-profile`，不升版、打包、push。
+- 完成：`resources/trainer/speech_segments.py` 新增 `group_natural_sentences`、`_chunk_sentence`、`_is_sentence_end`、`_unit_boundaries`、`_validate_words`、`_sentence_record`：自然句只在句末 `.?!`（忽略常见缩写和首字母）、≥2.5 秒停顿或文本末尾结束；无标点安全阈为 >45 秒或 >80 词，仅在保护链边界拆并标记 `needsReview`；每句内部用原 DP 切成 ≤14 秒／≤40 词播放块，`joinNext` 保护链可超限但不可切断，块写 `sentenceIndex`／`sentencePart`／`sentencePartCount`；`process_audio` 输出 `segmentationVersion: 2`。`src/shared/trainer.ts` 新增 `trainerSentenceGroups`、`trainerSentenceGroupAt`、`trainerSentenceNumber`，`trainerPlaybackRange` 非 flow 使用整组首块起点到末块终点；`VideoTrainer.tsx` 的进度、上下句、选择、整组原声播放、块级高亮映射、收藏和批注按自然句；`PromptFlowPreview.tsx` 按组列出句子；`TrainerReview.tsx` 按组显示句数／当前句／听写结果文本；`TrainerCompanionPanel.tsx` 与 `shared/trainer-companion.ts` 使用组全文、组序号与首块 id 作为 AI 陪练语境；`trainer-service.ts` 和 `text-annotation.ts` 的收藏／批注以组全文与首块为来源。旧材料无新字段时一块一句，不自动重切，界面不恢复“重新分句”入口。
+- 验证（命令和日志）：`resources/trainer/.venv/Scripts/python.exe -m unittest test_segments -v`（工作目录 `resources/trainer`）23/23 OK；`pnpm test --maxWorkers=2` 73 文件／502 项通过（4 项 skipped）；`pnpm lint`（`tsc --noEmit`）通过；`pnpm build`（electron-vite）通过。定向测试期间曾有一次 `TrainerCompanionPanel.test.tsx` 断言失败，原因是本地进度文案临时加了分母（`第 2 / 2 句`），已恢复为 `第 2 句` 并复跑定向 3/3 与全量通过。
+- 提交：本条目所在的本地提交（未 push、未打包、未升版）。
+- 未完成／下一步：未用用户示例视频 `VDI0Opnw9Hc` 或真实学习数据复验；真实视频的误切／误并样本、听感、AI 陪练在自然句组下的语境同步仍需人工验收。
+- 注意／线索：新导入和后台重新对齐产生 v2 分组；既有材料保持原边界，仅自然句组内播放尾音等旧行为不变。Python 端必须使用 `resources/trainer/.venv`（系统 Python 缺 numpy）且工作目录在 `resources/trainer`。同步更新 `docs/current-state.md`、`docs/code-map.md`、`docs/video-trainer.md`。
+
 ## 2026-12-31 13:42 +08:00 | DSH（DeepSeek Harness） | 视频口语分句差的原因分析与方案讨论
 
 - 目标／验收标准：只分析原因和讨论方案，不修改功能代码；用户例子 YouTube VDI0Opnw9Hc。

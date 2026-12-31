@@ -93,9 +93,48 @@ describe('video trainer interactions', () => {
       const select = container.querySelector<HTMLSelectElement>('[aria-label="跳到句子"]')!
       select.value = '1'; select.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(container.querySelector('.vt-sentence .annotation-body')?.textContent).toBe('Notmuch.')
+    expect(container.querySelector('.vt-sentence .annotation-body')?.textContent).toBe('Not much.')
     await act(async () => button('播放原声').click())
     expect(players[1].currentTime).toBe(2)
+  })
+  it('trains and plays a whole natural sentence while keeping its playable chunks out of the navigation', async () => {
+    material.progress.mode = 'listen'
+    material.sentences = [
+      { id: 'a1', text: 'What are you', start: 1, end: 2.5, sentenceIndex: 0, sentencePart: 1, sentencePartCount: 2 },
+      { id: 'a2', text: 'up to?', start: 2.5, end: 4, sentenceIndex: 0, sentencePart: 2, sentencePartCount: 2 },
+      { id: 'b', text: 'Not much.', start: 5, end: 7, sentenceIndex: 1, sentencePart: 1, sentencePartCount: 1 }
+    ]
+    const players: HTMLAudioElement[] = []
+    let tick: FrameRequestCallback | undefined
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { tick = callback; return 1 })
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+    vi.spyOn(window, 'Audio').mockImplementation(function () {
+      const player = document.createElement('audio')
+      Object.defineProperty(player, 'readyState', { value: 1 })
+      player.play = vi.fn(async () => {}); player.pause = vi.fn(); player.load = vi.fn()
+      players.push(player); return player
+    })
+    window.speaksub.trainer.media = vi.fn(async () => 'speakhub-media://trainer/test.mp3')
+    await render()
+    const select = () => container.querySelector<HTMLSelectElement>('[aria-label="跳到句子"]')!
+    expect(container.querySelector('.vt-sentence .annotation-body')?.textContent).toBe('What are you up to?')
+    expect([...select().options].map(option => [option.value, option.textContent])).toEqual([['0', '1'], ['2', '2']])
+    expect(container.textContent).toContain('播放时分 2 段')
+    await act(async () => button('播放原声').click())
+    expect(players[0].currentTime).toBe(0.88)
+    players[0].currentTime = 2.7
+    await act(async () => { tick?.(16) })
+    expect(container.querySelector('.vt-word.active')?.textContent).toBe('up')
+    await act(async () => button('下一句').click())
+    expect(window.speaksub.trainer.progress).toHaveBeenLastCalledWith('material', expect.objectContaining({ index: 2 }))
+    expect(container.querySelector('.vt-sentence .annotation-body')?.textContent).toBe('Not much.')
+    expect(select().value).toBe('2')
+    await act(async () => button('上一句').click())
+    expect(window.speaksub.trainer.progress).toHaveBeenLastCalledWith('material', expect.objectContaining({ index: 0 }))
+    await act(async () => button('收藏当前句').click())
+    expect(window.speaksub.trainer.favorite).toHaveBeenCalledWith('material', 'a1', undefined)
+    await act(async () => button('批注').click())
+    expect(container.querySelectorAll('.annotation-word')).toHaveLength(5)
   })
   it('stops a late microphone grant after leaving the page, without submitting a recording', async () => {
     let grant!: (value: MediaStream) => void

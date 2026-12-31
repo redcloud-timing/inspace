@@ -3,7 +3,7 @@ import type { PracticePreferences } from '../shared/practice-options'
 import { buildPracticeStartPrompt } from '../shared/practice-start-prompt'
 import { companionMaterial, companionModeLabels } from '../shared/trainer-companion'
 import type { LearningCard } from '../shared/learning-notebook'
-import type { TrainerMaterial, TrainerMode } from '../shared/trainer'
+import { trainerSentenceGroups, type TrainerMaterial, type TrainerMode } from '../shared/trainer'
 import { buildReviewPrompt, reviewRequestPrompt } from '../shared/review-prompt'
 
 const sampleMaterial: TrainerMaterial = {
@@ -35,7 +35,8 @@ export function PromptFlowPreview({ preferences }: { preferences: PracticePrefer
     return () => { active = false }
   }, [step])
   const material = materials.find(item => item.id === materialId) ?? sampleMaterial
-  const sentenceIndex = Math.min(index, material.sentences.length - 1)
+  const sentenceGroups = trainerSentenceGroups(material.sentences)
+  const sentenceIndex = Math.min(index, sentenceGroups.length - 1)
   const card = cards.find(item => item.id === cardId) ?? sampleCard
   let value = '', error = ''
   try {
@@ -43,7 +44,7 @@ export function PromptFlowPreview({ preferences }: { preferences: PracticePrefer
       value = buildPracticeStartPrompt({ ...preferences, activity }, step === 'cards' ? { cards: [card], request: { cardIds: [card.id], minutes, theme }, interests } : undefined)
     } else if (step.startsWith('video')) {
       if (step === 'video-context' && mode === 'flow') throw new Error('整篇陪练开场已提供全文，界面不提供“聊当前句”。切句和继续语音不会重发全文。')
-      value = companionMaterial(material, material.sentences[sentenceIndex].id, mode, step === 'video-start', preferences.promptOverrides).prompt
+      value = companionMaterial(material, sentenceGroups[sentenceIndex].chunks[0].id, mode, step === 'video-start', preferences.promptOverrides).prompt
     }
     else value = reviewRequestPrompt(buildReviewPrompt({ transcript: '### Me at 示例时间\n\nI make time for reading.', strength, cardContext: step === 'card-review' ? { cards: [card], turns: [{ speaker: 'user', text: 'I make time for reading.' }] } : undefined }, preferences.promptOverrides), '预览请求ID')
   } catch (e) { error = e instanceof Error ? e.message : String(e) }
@@ -53,7 +54,7 @@ export function PromptFlowPreview({ preferences }: { preferences: PracticePrefer
     {step.startsWith('video') && <div className="sh-prompt-preview-fields">
       <label className="sh-prompt-selector">预览视频材料<select value={material.id} onChange={e => { setMaterialId(e.target.value); setIndex(0) }}><option value={sampleMaterial.id}>{sampleMaterial.title}</option>{materials.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
       <label className="sh-prompt-selector">本次固定陪练方式<select value={mode} onChange={e => setMode(e.target.value as TrainerMode)}>{Object.entries(companionModeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-      <label className="sh-prompt-selector">预览学习句子<select value={sentenceIndex} onChange={e => setIndex(Number(e.target.value))}>{material.sentences.map((sentence, i) => <option key={sentence.id} value={i}>第 {i + 1} / {material.sentences.length} 句</option>)}</select></label>
+      <label className="sh-prompt-selector">预览学习句子<select value={sentenceIndex} onChange={e => setIndex(Number(e.target.value))}>{sentenceGroups.map((group, i) => <option key={group.chunks[0].id} value={i}>第 {i + 1} / {sentenceGroups.length} 句 · {group.text.slice(0, 40)}</option>)}</select></label>
     </div>}
     {(step === 'cards' || step === 'card-review') && <label className="sh-prompt-selector">预览卡片<select value={card.id} onChange={e => setCardId(e.target.value)}><option value={sampleCard.id}>示例卡片 · make time</option>{cards.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>}
     {(step === 'practice' || step === 'cards') && <label className="sh-prompt-selector">预览练习场景<select value={activity} onChange={e => setActivity(e.target.value as PracticePreferences['activity'])}><option value="daily">随便聊聊</option><option value="debate">来场小辩论</option><option value="custom">主题或材料</option></select></label>}

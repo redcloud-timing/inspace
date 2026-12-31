@@ -142,6 +142,37 @@ _ATTACHED = {'a', 'an', 'the', 'to', 'of', 'for', 'with', 'at', 'from', 'by', 'i
              'should', 'must', 'not', 'very', 'really', 'each', 'every', 'some', 'any', 'own',
              'new', 'different', 'other', 'great', 'good', 'amazing'}
 _CLAUSES = {'but', 'because', 'although', 'while', 'whereas', 'unless', 'which', 'who', 'when', 'if', 'so'}
+_SENTENCE_CLOSERS = '"”’\')]»'
+MAX_CHUNK_DURATION = 14.0
+MAX_CHUNK_WORDS = 40
+MAX_SENTENCE_DURATION = 45.0
+MAX_SENTENCE_WORDS = 80
+MIN_NATURAL_PAUSE = 2.5
+
+
+def _validate_words(words, duration):
+    for i, word in enumerate(words):
+        if (not all(math.isfinite(word[k]) for k in ('t', 'd')) or word['t'] < 0 or word['d'] <= 0
+                or word['t'] + word['d'] > duration + .03
+                or (i and word['t'] < words[i-1]['t'] + words[i-1]['d'] - .03)):
+            raise ValueError('Invalid or overlapping word times')
+
+
+def _is_sentence_end(word):
+    """Recognize sentence-final .?! while ignoring abbreviations and initials."""
+    raw = word['w'].strip().lower()
+    while raw and raw[-1] in _SENTENCE_CLOSERS:
+        raw = raw[:-1]
+    if not raw.endswith(('.', '?', '!')):
+        return False
+    if raw.endswith('.') and (raw in _ABBREVIATIONS or re.fullmatch(r'[a-z]\.', raw)):
+        return False
+    return True
+
+
+def _unit_boundaries(words):
+    """Protected chains are atomic: punctuation and length limits must not cut them."""
+    return [0] + [i for i in range(1, len(words)) if not words[i-1].get('joinNext')] + [len(words)]
 
 
 def _boundary(words, end):
@@ -149,7 +180,7 @@ def _boundary(words, end):
     word = words[end-1]
     raw = word['w'].lower().rstrip('"”\')')
     gap = max(0, words[end]['t'] - word['t'] - word['d']) if end < len(words) else 1
-    if raw.endswith(('.', '?', '!')) and raw not in _ABBREVIATIONS and not re.fullmatch(r'[a-z]\.', raw):
+    if _is_sentence_end(word):
         return -7
     score = -min(gap, 1.2) * 5
     if raw.endswith((',', ';', ':')):
@@ -163,18 +194,42 @@ def _boundary(words, end):
     return score
 
 
-def segment_words(words, duration):
-    """Optimize contiguous word groups. Every accepted word occurs exactly once."""
+def group_natural_sentences(words, duration):
+    """Return natural sentences as word-index pairs.
+
+    Punctuation is the only normal sentence boundary. Without punctuation, a
+    long pause (at least 2.5 seconds) may end a sentence.
+    Commas, clauses, short pauses and practice-length limits never split a
+    natural sentence; overly long unpunctuated speech is a safety exception.
+    """
     if not words:
         return []
-    for i, word in enumerate(words):
-        if (not all(math.isfinite(word[k]) for k in ('t', 'd')) or word['t'] < 0 or word['d'] <= 0
-                or word['t'] + word['d'] > duration + .03
-                or (i and word['t'] < words[i-1]['t'] + words[i-1]['d'] - .03)):
-            raise ValueError('Invalid or overlapping word times')
-    # Protected chains are atomic: punctuation and length limits must not force
-    # a cut through audio whose internal word boundary could not be measured.
-    boundaries = [0] + [i for i in range(1, len(words)) if not words[i-1].get('joinNext')] + [len(words)]
+    _validate_words(words, duration)
+    boundaries = _unit_boundaries(words)
+    n = len(boundaries) - 1
+    groups, start_unit = [], 0
+    for unit_end in range(1, n + 1):
+        end = boundaries[unit_end]
+        start = boundaries[start_unit]
+        length = words[end-1]['t'] + words[end-1]['d'] - words[start]['t']
+        count = end - start
+        gap = (words[end]['t'] - words[end-1]['t'] - words[end-1]['d']) if unit_end < n else 0
+        sentence_end = _is_sentence_end(words[end-1])
+        natural_pause = gap >= MIN_NATURAL_PAUSE
+        if unit_end == n or sentence_end or natural_pause:
+            groups.append((start_unit, unit_end))
+            start_unit = unit_end
+        elif (length > MAX_SENTENCE_DURATION or count > MAX_SENTENCE_WORDS) and unit_end - start_unit > 1:
+            # Safety valve for minutes-long unpunctuated speech. Cut before the
+            # current protected unit; never force a cut through joinNext audio.
+            groups.append((start_unit, unit_end - 1))
+            start_unit = unit_end - 1
+    return groups
+
+
+def _chunk_sentence(words, max_duration=MAX_CHUNK_DURATION, max_words=MAX_CHUNK_WORDS):
+    """Split one natural sentence into playable chunks, without crossing its ends."""
+    boundaries = _unit_boundaries(words)
     n = len(boundaries) - 1
     cost, previous = [float('inf')] * (n + 1), [None] * (n + 1)
     cost[0] = 0
@@ -184,15 +239,8 @@ def segment_words(words, duration):
             start = boundaries[unit_start]
             length = words[end-1]['t'] + words[end-1]['d'] - words[start]['t']
             count = end - start
-            if unit_start < unit_end-1 and (length > 14 or count > 40):
+            if unit_start < unit_end-1 and (length > max_duration or count > max_words):
                 break
-            # Never bridge long silence; preserve actual complete sentence boundaries.
-            if unit_start < unit_end-1:
-                boundary = boundaries[unit_start+1]
-                gap = words[boundary]['t'] - words[boundary-1]['t'] - words[boundary-1]['d']
-                raw = words[boundary-1]['w'].lower().rstrip('"”\')')
-                if gap >= 1.1 or (raw.endswith(('.', '?', '!')) and raw not in _ABBREVIATIONS and not re.fullmatch(r'[a-z]\.', raw)):
-                    break
             value = cost[unit_start] + 6 + max(0, 3-length)*1.5 + max(0, length-8)**2*.7 + max(0, count-20)*.7 + _boundary(words, end)
             if value < cost[unit_end]:
                 cost[unit_end], previous[unit_end] = value, unit_start
@@ -202,14 +250,49 @@ def segment_words(words, duration):
         if start is None:
             raise ValueError('No valid segmentation path')
         ranges.append((boundaries[start], boundaries[cursor])); cursor = start
+    return [words[start:end] for start, end in reversed(ranges)]
+
+
+def _sentence_record(group):
+    return {'text': ' '.join(w['w'] for w in group),
+            'start': float(round(group[0]['t'], 6)), 'end': float(round(group[-1]['t'] + group[-1]['d'], 6)),
+            'words': [{'w': w['w'], 't': float(round(w['t'], 6)), 'd': float(round(w['d'], 6))} for w in group],
+            'timing': 'estimated' if any(w.get('timing') == 'estimated' for w in group) else 'aligned' if all(w.get('timing') == 'aligned' for w in group) else 'recognized',
+            'needsReview': any(w.get('review', False) for w in group)}
+
+
+def segment_words(words, duration):
+    """Return practice chunks carrying their natural-sentence identity.
+
+    Every accepted word occurs exactly once. Long natural sentences may span
+    several playable chunks, but all chunks retain the same sentenceIndex.
+    """
+    if not words:
+        return []
+    _validate_words(words, duration)
     sentences = []
-    for start, end in reversed(ranges):
-        group = words[start:end]
-        sentences.append({'text': ' '.join(w['w'] for w in group),
-                          'start': float(round(group[0]['t'], 6)), 'end': float(round(group[-1]['t'] + group[-1]['d'], 6)),
-                          'words': [{'w': w['w'], 't': float(round(w['t'], 6)), 'd': float(round(w['d'], 6))} for w in group],
-                          'timing': 'estimated' if any(w.get('timing') == 'estimated' for w in group) else 'aligned' if all(w.get('timing') == 'aligned' for w in group) else 'recognized',
-                          'needsReview': any(w.get('review', False) for w in group) or end-start > 40 or group[-1]['t']+group[-1]['d']-group[0]['t'] > 14})
+    for sentence_index, (start_unit, end_unit) in enumerate(group_natural_sentences(words, duration)):
+        boundaries = _unit_boundaries(words)
+        group = words[boundaries[start_unit]:boundaries[end_unit]]
+        chunks = _chunk_sentence(group)
+        sentence_length = group[-1]['t'] + group[-1]['d'] - group[0]['t']
+        safety_split = False
+        if boundaries[end_unit] < len(words):
+            following = words[boundaries[end_unit]]
+            gap = following['t'] - group[-1]['t'] - group[-1]['d']
+            safety_split = not _is_sentence_end(group[-1]) and gap < MIN_NATURAL_PAUSE
+        sentence_review = safety_split or sentence_length > MAX_SENTENCE_DURATION or len(group) > MAX_SENTENCE_WORDS
+        for part, chunk in enumerate(chunks, 1):
+            record = _sentence_record(chunk)
+            record.update({
+                'sentenceIndex': sentence_index,
+                'sentencePart': part,
+                'sentencePartCount': len(chunks),
+                'needsReview': record['needsReview'] or sentence_review
+                    or len(chunk) > MAX_CHUNK_WORDS
+                    or chunk[-1]['t'] + chunk[-1]['d'] - chunk[0]['t'] > MAX_CHUNK_DURATION,
+            })
+            sentences.append(record)
     return sentences
 
 
@@ -372,7 +455,7 @@ def process_audio(path, cues, recognize):
         raise RuntimeError('这段音频未识别到可靠的英语讲话，请调整截取范围。')
     sentences = extend_sentence_tails(segment_words(words, duration), samples)
     return {'sentences': sentences, 'source': 'whisper' if not cues else 'subtitles+alignment',
-            'segmentationVersion': 1, 'processing': {'alignedWords': sum(w.get('timing') == 'aligned' for w in words),
+            'segmentationVersion': 2, 'processing': {'alignedWords': sum(w.get('timing') == 'aligned' for w in words),
                                                     'recognizedWindows': fallback,
                                                     'lowConfidenceWords': low_confidence,
                                                     'boundaryRepairs': boundary_repairs,

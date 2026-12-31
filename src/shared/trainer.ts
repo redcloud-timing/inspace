@@ -8,9 +8,18 @@ export const trainerSentenceSchema = z.object({
   id: z.string().uuid(), text: z.string().trim().min(1).max(10000),
   start: z.number().nonnegative().optional(), end: z.number().nonnegative().optional(),
   timing: z.enum(['aligned', 'recognized', 'estimated']).optional(), needsReview: z.boolean().optional(),
-  words: z.array(z.object({ w: z.string(), t: z.number().nonnegative(), d: z.number().nonnegative() })).optional()
+  words: z.array(z.object({ w: z.string(), t: z.number().nonnegative(), d: z.number().nonnegative() })).optional(),
+  // A playable chunk may be only part of one natural sentence. These fields let
+  // the renderer keep the whole sentence as the training unit.
+  sentenceIndex: z.number().int().nonnegative().optional(),
+  sentencePart: z.number().int().positive().optional(),
+  sentencePartCount: z.number().int().positive().optional(),
 }).refine(s => s.start === undefined ? s.end === undefined : s.end !== undefined && s.end > s.start, '句子时间范围无效')
   .superRefine((s, ctx) => {
+    if ((s.sentencePart !== undefined || s.sentencePartCount !== undefined)
+        && (s.sentencePart === undefined || s.sentencePartCount === undefined || s.sentencePart > s.sentencePartCount)) {
+      ctx.addIssue({ code: 'custom', message: '自然句分段信息无效' })
+    }
     if (!s.timing) return // Legacy archives may contain estimated or absent word times.
     if (s.start === undefined || s.end === undefined || !s.words?.length || s.words.map(w => w.w).join(' ') !== s.text) {
       ctx.addIssue({ code: 'custom', message: '词时间与片段原文不一致' }); return
@@ -23,7 +32,7 @@ export const trainerMaterialSchema = z.object({
   id: z.string().uuid(), title: z.string().trim().min(1).max(1000), kind: z.enum(['video', 'text', 'document']),
   url: z.string().max(4000).optional(), audio: z.string().regex(/^[a-zA-Z0-9_.-]+\.mp3$/).optional(),
   source: z.string().max(80).optional(), vocals: z.boolean().nullable().optional(), offset: z.number().nonnegative().default(0),
-  segmentationVersion: z.literal(1).optional(),
+  segmentationVersion: z.union([z.literal(1), z.literal(2)]).optional(),
   sentences: z.array(trainerSentenceSchema).min(1).max(20000), progress: trainerProgressSchema,
   createdAt: z.string().datetime(), updatedAt: z.string().datetime()
 })
@@ -73,13 +82,51 @@ export interface TrainerApi {
   cancelVideoLogin: () => Promise<void>
   clearVideoLogin: (url: string) => Promise<import('./video-login').VideoLoginState | undefined>
 }
+export interface TrainerSentenceGroup {
+  /** Natural sentence ordinal, or the chunk index for legacy materials. */
+  index: number
+  /** Inclusive chunk positions in the material. */
+  first: number
+  last: number
+  chunks: TrainerMaterial['sentences']
+  text: string
+}
+/**
+ * Group adjacent playable chunks into the natural sentences learners train.
+ * Legacy materials without sentence identity keep one sentence per chunk.
+ */
+export function trainerSentenceGroups(sentences: TrainerMaterial['sentences']): TrainerSentenceGroup[] {
+  const groups: TrainerSentenceGroup[] = []
+  let cursor = 0
+  while (cursor < sentences.length) {
+    const first = cursor
+    let last = first
+    const sentenceIndex = sentences[first].sentenceIndex
+    if (sentenceIndex !== undefined) {
+      while (last + 1 < sentences.length && sentences[last + 1].sentenceIndex === sentenceIndex) last++
+    }
+    const chunks = sentences.slice(first, last + 1)
+    groups.push({ index: sentenceIndex ?? first, first, last, chunks, text: chunks.map(s => s.text).join(' ') })
+    cursor = last + 1
+  }
+  return groups
+}
+export function trainerSentenceGroupAt(sentences: TrainerMaterial['sentences'], index: number): TrainerSentenceGroup {
+  const groups = trainerSentenceGroups(sentences)
+  return groups.find(g => index >= g.first && index <= g.last) ?? groups[0]
+}
+export function trainerSentenceNumber(sentences: TrainerMaterial['sentences'], index: number): number {
+  const groups = trainerSentenceGroups(sentences)
+  return Math.max(0, groups.findIndex(g => index >= g.first && index <= g.last)) + 1
+}
 /**
  * Keep a short tail after the measured sentence end even when the next sentence
  * starts immediately. Word timestamps stop before the final word's audible
  * release, so a small overlap is safer than clipping the last word.
  */
 export function trainerPlaybackRange(sentences: TrainerMaterial['sentences'], index: number, flow = false) {
-  const first = flow ? 0 : index, last = flow ? sentences.length - 1 : index
+  const group = flow ? undefined : trainerSentenceGroupAt(sentences, index)
+  const first = flow ? 0 : group!.first, last = flow ? sentences.length - 1 : group!.last
   const start = sentences[first].start ?? 0, end = sentences[last].end ?? Infinity
   const previous = sentences[first - 1]?.end
   return {

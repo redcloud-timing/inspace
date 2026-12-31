@@ -4,6 +4,7 @@ import { learningTurns, type CreateCardInput } from '../shared/learning-notebook
 import type { LearningNotebook } from './learning-notebook'
 import type { SpeakSubStore } from './store'
 import type { TrainerStore } from './trainer-store'
+import { trainerSentenceGroups } from '../shared/trainer'
 
 export interface AnnotationOriginal {
   text: string
@@ -32,7 +33,9 @@ export function saveTextAnnotation(input: unknown, store: SpeakSubStore, trainer
     if (source.type === 'material') {
       const material = trainer.get(source.materialId), sentence = material.sentences.find(s => s.id === source.sentenceId)
       if (!sentence) throw new Error('来源句子不存在，请重新选择。')
-      return { text: sentence.text, materialSource: { materialId: material.id, sentenceId: sentence.id, title: material.title, quote: sentence.text, url: material.url, start: sentence.start === undefined ? undefined : material.offset + sentence.start } }
+      const group = trainerSentenceGroups(material.sentences).find(g => g.chunks.some(c => c.id === sentence.id))
+      const text = group?.text ?? sentence.text, anchor = group?.chunks[0] ?? sentence
+      return { text, materialSource: { materialId: material.id, sentenceId: anchor.id, title: material.title, quote: text, url: material.url, start: anchor.start === undefined ? undefined : material.offset + anchor.start } }
     }
     if (activeSessionId === source.sessionId) {
       const turn = store.eventsForSession(source.sessionId).find(t => t.id === source.messageId || t.sourceMessageId === source.messageId)
