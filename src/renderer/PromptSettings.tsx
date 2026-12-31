@@ -19,6 +19,9 @@ const videoEntries: Array<{ key: PromptTemplateKey; label: string }> = [
   { key: 'video.listen', label: '精听 · 陪练方式' }, { key: 'video.shadow', label: '录音跟读 · 陪练方式' }, { key: 'video.flow', label: '整篇连读 · 陪练方式' },
   { key: 'video.opening', label: '开启聊天 · 开场引导' }, { key: 'video.followup', label: '聊当前句 · 接话引导' }, { key: 'video.materialRules', label: '开启聊天 · 学习资料说明' }
 ]
+const bookEntries: Array<{ key: PromptTemplateKey; label: string }> = [
+  { key: 'book.voice', label: '语音陪读 · 会话要求' }
+]
 const cardEntries: Array<{ key: PromptTemplateKey; label: string }> = [
   { key: 'cards.general', label: '开始卡片练习 · 角色与优先级' }, { key: 'cards.pacing', label: '开始卡片练习 · 时间与主题' },
   { key: 'cards.hints', label: '卡片练习 · 提问与提示' }, { key: 'cards.practice', label: '卡片练习 · 各类卡片练法' },
@@ -73,7 +76,7 @@ export function PromptSettings({ preferences, onChange, disabled }: {
   preferences: PracticePreferences; onChange: (changes: PromptChanges) => void; disabled: boolean
 }) {
   const [open, setOpen] = useState(false)
-  const [level, setLevel] = useState<'basic' | 'practice' | 'video' | 'cards' | 'advanced' | 'flow'>('basic')
+  const [level, setLevel] = useState<'basic' | 'practice' | 'video' | 'book' | 'cards' | 'advanced' | 'flow'>('basic')
   const [preview, setPreview] = useState(false)
   const [previewActivity, setPreviewActivity] = useState(preferences.activity)
   const customized = Boolean(preferences.basePrompt.trim() && preferences.basePrompt !== defaultBasePrompt) || Object.entries(preferences.promptOverrides ?? {}).some(([key, value]) => value?.trim() && value !== defaultPromptTemplates[key as PromptTemplateKey])
@@ -81,7 +84,7 @@ export function PromptSettings({ preferences, onChange, disabled }: {
 
   return <section className="sh-settings-panel sh-prompt-settings">
     <button type="button" className="sh-prompt-toggle" aria-expanded={open} aria-controls="prompt-settings-body" onClick={() => setOpen(value => !value)}>
-      <span><strong>提示词设置</strong><small>AI 对话 · 视频陪练 · 重点卡片 · 复盘{customized ? ' · 已自定义' : ''}</small></span>
+      <span><strong>提示词设置</strong><small>AI 对话 · 视频陪练 · 书籍精读 · 重点卡片 · 复盘{customized ? ' · 已自定义' : ''}</small></span>
       <span>{open ? '收起 −' : '展开 ＋'}</span>
     </button>
     {open && <div id="prompt-settings-body" className="sh-prompt-body">
@@ -90,16 +93,18 @@ export function PromptSettings({ preferences, onChange, disabled }: {
         <tr><td>AI 对话 · 开始</td><td>通用 → 所选场景 → 五项陪练选择 → 主题／材料（如有）</td></tr>
         <tr><td>视频 · 开启聊天</td><td>陪练角色 → 视频通用 → 入口模式 → 开场引导 → 资料说明 → 句子定位规则 → 编号全文／当前段</td></tr>
         <tr><td>视频 · 切句／聊当前句</td><td>当前句号 → 接续原聊天 → 接话引导；沿用开场全文和原入口模式</td></tr>
+        <tr><td>书籍精读 · 开启语音陪读</td><td>语音陪读会话要求 → 程序补充的当前位置和附近书文；中途点击句子或再次开麦只补位置更新</td></tr>
         <tr><td>重点卡片 · 开始</td><td>AI 对话整套 → 卡片角色 → 时间主题 → 提示 → 练法 → 收尾 → 资料说明 → 所选卡片</td></tr>
         <tr><td>结束／重新生成复盘</td><td>总体 → 纠错范围 → 收藏句分析 → 能力评估 → 结果格式 → 收藏与实际记录 → 请求标记</td></tr>
         <tr><td>卡片复盘的附加部分</td><td>卡片更新格式 → 更新范围 → 表现判定 → 引用依据 → 选中卡片与编号对话</td></tr>
         <tr><td>复习 · 辅助选卡</td><td>在下方“复习选卡”单独设置：选卡要求 → 程序输出契约 → 候选与相关记录。DeepSeek 或独立 ChatGPT 只准备后续卡片；本地方式不发送。</td></tr>
       </tbody></table><p>视频开场一次发送编号全文，切句时在同一聊天补一句进度提示，语音不退出重开。暂停语音和播放原声不发送消息；继续语音时检查最终位置，未换句不重发。整篇陪练仍沿用全文。视频导入、听写匹配、录音评测和本地查词不使用 ChatGPT 提示词。</p></details>
-      <div className="sh-prompt-levels" role="group" aria-label="提示词设置级别">{([['basic', '基础'], ['practice', '进阶'], ['video', '视频陪练'], ['cards', '重点卡片'], ['advanced', '高级'], ['flow', '完整流程']] as const).map(([key, label]) => <button type="button" key={key} aria-pressed={level === key} onClick={() => setLevel(key)}>{label}</button>)}</div>
+      <div className="sh-prompt-levels" role="group" aria-label="提示词设置级别">{([['basic', '基础'], ['practice', '进阶'], ['video', '视频陪练'], ['book', '书籍精读'], ['cards', '重点卡片'], ['advanced', '高级'], ['flow', '完整流程']] as const).map(([key, label]) => <button type="button" key={key} aria-pressed={level === key} onClick={() => setLevel(key)}>{label}</button>)}</div>
       {level === 'basic' && <div className="sh-prompt-level"><p>基础：AI 对话和重点卡片开场使用的通用要求。视频陪练使用“视频陪练”中的独立通用要求。</p>
         <PromptEditor id="base-prompt" label="通用提示词" value={preferences.basePrompt} defaultValue={defaultBasePrompt} disabled={disabled} base onChange={basePrompt => onChange({ basePrompt })} onReset={() => onChange({ basePrompt: defaultBasePrompt })}/>
       </div>}
       {level === 'video' && <div className="sh-prompt-level"><TemplateGroup id="video" title="视频陪练提示词" description="开启聊天使用角色、通用要求、入口模式、开场和编号全文；切句只发送当前句号、接续与接话引导。接续模板中的 {{sentence}} 会替换为当前句号。" entries={videoEntries} preferences={preferences} onChange={onChange} disabled={disabled}/></div>}
+      {level === 'book' && <div className="sh-prompt-level"><p>书籍精读：开启语音陪读时发送一次，要求 AI 在同一次语音对话中用英语讨论不断切换的书文位置。修改会在下一次开启语音陪读时生效；点击句子同步语境、手动开关麦克风和字幕不修改这里的设置。</p><TemplateGroup id="book" title="书籍精读提示词" description="语音陪读会话默认使用英语交流；点击句子或再次开麦时，程序会补充当前位置、精读单元和附近原文。" entries={bookEntries} preferences={preferences} onChange={onChange} disabled={disabled}/></div>}
       {level === 'cards' && <div className="sh-prompt-level"><TemplateGroup id="cards" title="重点卡片提示词" description="在 AI 对话模板之后追加，卡片要求优先。时间与主题支持 {{minutes}} 和 {{theme}}，发送时替换为本次选择；真实练习追加实际选中的卡片及生活联系。" entries={cardEntries} preferences={preferences} onChange={onChange} disabled={disabled}/><TemplateGroup id="card-review" title="卡片复盘提示词" description="只有结束或重新生成包含重点卡片的复盘时才追加；与普通复盘要求共同使用，结果格式在高级页只读展示。" entries={cardReviewEntries} preferences={preferences} onChange={onChange} disabled={disabled}/></div>}
       {level === 'flow' && <PromptFlowPreview preferences={preferences}/>}
       {level === 'practice' && <div className="sh-prompt-level"><p>进阶：按练习内容调整场景，以及“希望 AI 怎样陪练”的各个选项。</p>

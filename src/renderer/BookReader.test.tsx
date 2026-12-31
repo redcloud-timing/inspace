@@ -45,7 +45,7 @@ beforeEach(async () => {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  window.speaksub = { books: { list: async () => [book], chapter: async (_: string, i: number) => i ? second : first, save: vi.fn(async () => {}) },
+  window.speaksub = { books: { list: async () => [book], chapter: async (_: string, i: number) => i ? second : first, save: vi.fn(async () => {}), audio: vi.fn(async () => {}) },
     trainer: { tts: vi.fn(async () => sound) } } as unknown as SpeakSubApi
   await act(async () => root.render(<BookReader hidden={false} chat={{ ready: true, busy: false, startVoice: start, end: async () => {} }}/>))
   await click('继续精读')
@@ -218,12 +218,13 @@ it('drops stale prefetch work but still plays foreground audio immediately', asy
   await vi.advanceTimersByTimeAsync(300)
   expect(tts.mock.calls.map(c => c[0])).toEqual(['First.', 'Fifth.'])
 })
-it('stops delayed playback for the session shortcut, mutes before replay and controls subtitles', async () => {
+it('stops delayed playback for the session shortcut, keeps the microphone on during replay and controls subtitles', async () => {
   const talk = vi.fn(async () => {})
   const mute = vi.fn(async () => {})
+  const context = vi.fn(async () => {})
   const toggleSubtitle = vi.fn(async () => {})
   let shortcut!: (id: string) => void
-  Object.assign(window.speaksub.books, { talk, mute, onVoiceShortcut: (listener: typeof shortcut) => { shortcut = listener; return () => {} } })
+  Object.assign(window.speaksub.books, { talk, mute, context, onVoiceShortcut: (listener: typeof shortcut) => { shortcut = listener; return () => {} } })
   const session = { mode: 'voice', id: 'session' } as import('../shared/types').PracticeSession
   const render = (active: boolean, visible = false) => act(async () => root.render(<BookReader hidden={false}
     chat={{ ready: true, busy: false, startVoice: start, end: async () => {}, session, subtitleVisible: visible,
@@ -242,7 +243,8 @@ it('stops delayed playback for the session shortcut, mutes before replay and con
   await render(true)
   mute.mockClear()
   await click('重播')
-  expect(mute).toHaveBeenCalledBefore(play)
+  expect(mute).not.toHaveBeenCalled()
+  expect(play).toHaveBeenCalled()
   await click('显示字幕')
   expect(toggleSubtitle).toHaveBeenCalledOnce()
   await render(true, true)
@@ -250,15 +252,62 @@ it('stops delayed playback for the session shortcut, mutes before replay and con
   expect(container.textContent).toContain('F9')
   expect(button('下一句')).toBeUndefined()
 })
+it('mutes only AI voice during local speech while leaving the microphone conversation on', async () => {
+  const talk = vi.fn(async () => {})
+  const mute = vi.fn(async () => {})
+  const context = vi.fn(async () => {})
+  const audio = vi.fn(async () => {})
+  Object.assign(window.speaksub.books, { talk, mute, context, onVoiceShortcut: () => () => {} })
+  const session = { mode: 'voice', id: 'session' } as import('../shared/types').PracticeSession
+  await act(async () => root.render(<BookReader hidden={false}
+    chat={{ ready: true, busy: false, startVoice: start, end: async () => {}, session,
+      microphone: { active: true, available: true, shortcut: 'F9' } }}/>))
+  const tts = vi.mocked(window.speaksub.trainer.tts)
+  window.speaksub.books.audio = audio
+  mute.mockClear(); talk.mockClear(); context.mockClear(); tts.mockClear(); audio.mockClear()
+  await act(async () => container.querySelectorAll<HTMLElement>('.bk-sentence')[1].click())
+  await vi.waitFor(() => {
+    expect(context).toHaveBeenCalledWith('session', expect.objectContaining({ paragraph: 0, offset: 5 }))
+    expect(tts).toHaveBeenCalledWith('Two.', 'en-GB', 'en-GB-SoniaNeural')
+  })
+  expect(talk).not.toHaveBeenCalled()
+  expect(mute).not.toHaveBeenCalled()
+  expect(audio).toHaveBeenCalledWith('session', false, true)
+  const switchButton = container.querySelector<HTMLButtonElement>('button[role="switch"]')!
+  expect(switchButton.getAttribute('aria-checked')).toBe('true')
+  expect(switchButton.textContent).toContain('与 AI 对话：开')
+  const muteCalls = mute.mock.calls.length
+  await act(async () => switchButton.click())
+  await vi.waitFor(() => expect(mute.mock.calls.length).toBeGreaterThan(muteCalls))
+  expect(talk).not.toHaveBeenCalled()
+})
+it('offers a separate AI voice switch without reopening the microphone', async () => {
+  const talk = vi.fn(async () => {})
+  const mute = vi.fn(async () => {})
+  const context = vi.fn(async () => {})
+  const audio = vi.fn(async () => {})
+  Object.assign(window.speaksub.books, { talk, mute, context, audio, onVoiceShortcut: () => () => {} })
+  const session = { mode: 'voice', id: 'session' } as import('../shared/types').PracticeSession
+  await act(async () => root.render(<BookReader hidden={false}
+    chat={{ ready: true, busy: false, startVoice: start, end: async () => {}, session,
+      microphone: { active: false, available: true, shortcut: 'F9' } }}/>))
+  audio.mockClear(); talk.mockClear()
+  await click('AI 语音：开')
+  expect(audio).toHaveBeenCalledWith('session', false)
+  expect(button('AI 语音：关')).toBeDefined()
+  expect(talk).not.toHaveBeenCalled()
+})
 it('sends the grouped reading unit when opening the microphone', async () => {
   const talk = vi.fn(async () => {})
   const mute = vi.fn(async () => {})
-  Object.assign(window.speaksub.books, { talk, mute, onVoiceShortcut: () => () => {} })
+  const context = vi.fn(async () => {})
+  Object.assign(window.speaksub.books, { talk, mute, context, onVoiceShortcut: () => () => {} })
   const session = { mode: 'voice', id: 'session' } as import('../shared/types').PracticeSession
   await act(async () => root.render(<BookReader hidden={false}
     chat={{ ready: true, busy: false, startVoice: start, end: async () => {}, session, microphone: { active: false, available: true, shortcut: 'F9' } }}/>))
   await click('精读工具')
   await click('再并入一句')
-  await click('开麦提问')
+  expect(container.querySelector('button[role="switch"]')?.getAttribute('aria-checked')).toBe('false')
+  await click('与 AI 对话：关')
   expect(talk).toHaveBeenCalledWith('session', expect.objectContaining({ offset: 0, unitEnd: 1 }))
 })

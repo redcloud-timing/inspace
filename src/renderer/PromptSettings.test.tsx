@@ -24,7 +24,7 @@ it('exposes every editable template, shows when prompts are sent, and previews e
   const start = vi.fn(); window.speaksub.startPractice = start
   await render(); expect(container.textContent).toContain('视频 · 切句／聊当前句'); expect(container.textContent).toContain('未换句不重发')
   const exposed = new Set<string>()
-  for (const name of ['进阶', '视频陪练', '重点卡片', '高级']) {
+  for (const name of ['进阶', '视频陪练', '书籍精读', '重点卡片', '高级']) {
     await act(async () => button(name).click())
     container.querySelectorAll('option').forEach(option => { if (promptTemplateKeys.includes(option.value as typeof promptTemplateKeys[number])) exposed.add(option.value) })
   }
@@ -32,6 +32,9 @@ it('exposes every editable template, shows when prompts are sent, and previews e
   await act(async () => button('视频陪练').click()); await choose('选择视频陪练提示词', 'video.listen')
   await act(async () => { const editor = container.querySelector<HTMLTextAreaElement>('#prompt-video')!; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor, '用生活问题帮我练习当前表达。'); editor.dispatchEvent(new Event('input', { bubbles: true })) })
   expect(saved.promptOverrides['video.listen']).toBe('用生活问题帮我练习当前表达。')
+  await act(async () => button('书籍精读').click()); await choose('选择书籍精读提示词', 'book.voice')
+  await act(async () => { const editor = container.querySelector<HTMLTextAreaElement>('#prompt-book')!; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(editor, '请只用英语讨论当前书文。'); editor.dispatchEvent(new Event('input', { bubbles: true })) })
+  expect(saved.promptOverrides['book.voice']).toBe('请只用英语讨论当前书文。')
   await act(async () => button('完整流程').click())
   expect(container.querySelector<HTMLTextAreaElement>('#flow-prompt-preview')?.value).toContain('用生活问题帮我练习当前表达。')
   await choose('预览发送步骤', 'video-context')

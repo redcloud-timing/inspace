@@ -79,6 +79,11 @@
 .bk-voice-state > span.bk-live { color:#b34b3f; }
 .bk-voice-actions { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
 .bk-voice-actions .sh-primary { padding:6px 13px; }
+.bk-reader button.bk-voice-switch { min-width:138px; justify-content:center; background:var(--bk-surface)!important; border:1px solid var(--bk-line)!important; border-radius:999px!important; padding:6px 13px!important; font-weight:600; }
+.bk-reader button.bk-voice-switch:hover:not(:disabled) { background:var(--bk-soft)!important; }
+.bk-reader button.bk-voice-switch.is-on { background:var(--bk-accent)!important; border-color:var(--bk-accent)!important; color:#fff!important; }
+.bk-reader button.bk-voice-switch.is-on:hover:not(:disabled) { background:var(--bk-accent)!important; filter:brightness(.94); }
+.bk-reader button.bk-voice-switch:disabled { opacity:.55; }
 .bk-playbar { flex-wrap:wrap; gap:7px 10px; padding:1px 0; font-size:13px; }
 .bk-play-main { min-width:94px; border-radius:22px!important; padding:7px 16px!important; }
 .bk-segment { display:inline-flex; align-items:center; gap:2px; padding:3px; background:var(--bk-control); border-radius:9px; }

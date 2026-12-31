@@ -50,6 +50,8 @@ export interface BooksApi {
   favorite(at: BookPosition, term?: string): Promise<void>
   startVoice(at: BookPosition): Promise<PracticeStartResult>
   talk(sessionId: string, at: BookPosition): Promise<void>
+  context(sessionId: string, at: BookPosition): Promise<void>
+  audio(sessionId: string, enabled: boolean, temporary?: boolean): Promise<void>
   mute(sessionId: string): Promise<void>
   onVoiceShortcut(listener: (sessionId: string) => void): () => void
 }

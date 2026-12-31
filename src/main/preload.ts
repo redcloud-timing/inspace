@@ -62,6 +62,8 @@ const api: SpeakSubApi = {
     favorite: (at, term) => ipcRenderer.invoke('books:favorite', at, term),
     startVoice: at => ipcRenderer.invoke('books:start-voice', at),
     talk: (sessionId, at) => ipcRenderer.invoke('books:talk', sessionId, at),
+    context: (sessionId, at) => ipcRenderer.invoke('books:context', sessionId, at),
+    audio: (sessionId, enabled, temporary) => ipcRenderer.invoke('books:audio', sessionId, enabled, temporary),
     mute: sessionId => ipcRenderer.invoke('books:mute', sessionId),
     onVoiceShortcut: listener => onIpc('books:voice-shortcut', listener)
   },

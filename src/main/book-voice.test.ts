@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { BookVoice } from './book-voice'
+import { BookVoice, resolveBookVoiceOpening } from './book-voice'
 import { splitParagraph } from './book-text'
 
 const paragraphs = ['First one. Still first.', 'Second.', 'Third.', 'Fourth.', 'Fifth.', 'Sixth.', 'Seventh.', 'Eighth.']
@@ -116,20 +116,43 @@ describe('book voice', () => {
     expect(send).not.toHaveBeenCalled()
     expect(unmute).not.toHaveBeenCalled()
   })
-  it('mutes itself only after a complete answer to a spoken question', async () => {
-    const { voice, pause } = setup()
-    await voice.resume(location(0))
-    pause.mockClear()
-    const event = (speaker: 'user' | 'assistant', status: 'streaming' | 'complete', extra = {}) =>
-      ({ speaker, status, isSetup: false, ...extra })
-    voice.handleTranscript(event('assistant', 'complete', { isSetup: true }))
-    voice.handleTranscript(event('assistant', 'complete'))
+  it('syncs a clicked sentence context without opening the microphone', async () => {
+    const { voice, send, pause, unmute } = setup()
+    await voice.context(location(2))
+    expect(send).toHaveBeenCalledOnce()
+    expect(send.mock.calls[0][0]).toContain('"当前句":"1-3"')
     expect(pause).not.toHaveBeenCalled()
-    voice.handleTranscript(event('user', 'complete'))
-    voice.handleTranscript(event('assistant', 'streaming'))
-    voice.handleTranscript(event('assistant', 'complete', { interrupted: true }))
-    expect(pause).not.toHaveBeenCalled()
-    voice.handleTranscript(event('assistant', 'complete'))
-    await vi.waitFor(() => expect(pause).toHaveBeenCalledOnce())
+    expect(unmute).not.toHaveBeenCalled()
+    await voice.context(location(2))
+    expect(send).toHaveBeenCalledOnce()
+    await voice.context(location(4))
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send.mock.calls[1][0]).toContain('"当前句":"1-5"')
+    expect(unmute).not.toHaveBeenCalled()
+  })
+  it('serializes a context sync with a pending manual activation', async () => {
+    const { voice, send, unmute, pause } = setup()
+    let finish!: () => void
+    send.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+    const opening = voice.resume(location(0))
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+    const context = voice.context(location(1))
+    await vi.waitFor(() => expect(voice.busy).toBe(true))
+    expect(unmute).not.toHaveBeenCalled()
+    finish()
+    await Promise.all([opening, context])
+    expect(send.mock.calls.map(call => call[0])).toEqual([
+      expect.stringContaining('"当前句":"1-1"'),
+      expect.stringContaining('"当前句":"1-2"')
+    ])
+    expect(unmute).toHaveBeenCalledOnce()
+    expect(pause).toHaveBeenCalledOnce()
+    await voice.pause()
+    expect(unmute).toHaveBeenCalledOnce()
+  })
+  it('resolves the editable English-only book voice opening and keeps English-only rules in the default', () => {
+    expect(resolveBookVoiceOpening()).toContain('全程只使用英语')
+    expect(resolveBookVoiceOpening()).toContain('Ready.')
+    expect(resolveBookVoiceOpening({ 'book.voice': '请只用英语讨论当前书文。' })).toBe('请只用英语讨论当前书文。')
   })
 })

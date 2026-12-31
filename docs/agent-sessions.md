@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-31 10:08 +08:00 | DSH（DeepSeek Harness） | 精读页独立 AI 语音与麦克风开关
+
+- 目标／验收标准：书籍精读页把 AI 语音输出开关与麦克风对话开关分开；本地朗读时只临时静音 AI 语音，不关闭或静音麦克风对话；语音对话保持常驻，不在回答结束后自动静音，两个开关都不自动恢复到开启；陪读提示词可在设置中修改且默认全英语交流；保留离开阅读页的止损静音与既有字幕、分页、播放功能。不操作真实账号或 `tmp/dev-profile`，不升版、打包、push。
+- 完成：`src/shared/prompt-templates.ts` 新增可编辑的 `book.voice` 会话要求，默认要求全程英语交流；`PromptSettings.tsx` 增加书籍精读提示词页与说明，`resolveBookVoiceOpening` 读取 `practicePreferences.promptOverrides`。`src/main/book-voice.ts` 移除 `handleTranscript` 自动静音与失败回调，麦克风保持到手动关闭或离开阅读页。`src/shared/books.ts` 的 `BooksApi` 与 `src/main/preload.ts` 增加 `audio(sessionId, enabled, temporary?)`；`src/main/index.ts` 注册 `books:audio`，非临时切换保存用户输出选择，临时切换只应用 `setAudioMuted`。`BookVoice.pause()` 只关闭麦克风门，不再静音网页音频；`resume()` 按 `bookAudioEnabled` 决定网页音频，开麦不会被 AI 语音开关关闭或反向改写输出开关。阅读器改用独立的 `aiVoicePreference`（按当前会话重置为开），本地朗读、切句、查词与播放只调用临时输出静音，不调用 `books:mute`；本地朗读结束或在朗读中停止后由效果按 `AI 语音` 开关恢复网页输出，麦克风不自动关闭或恢复开启。`BookReader.test.tsx` 增至 14 项，增加独立 AI 语音开关与本地朗读保持麦克风对话的断言，`book-voice.test.ts` 与 `PromptSettings.test.tsx` 同步更新。同步更新 `docs/current-state.md`、`docs/code-map.md`、`docs/ebook-learning-design.md`。
+- 验证（命令和日志）：`pnpm test` 72 文件／492 项通过、4 项 gated 跳过；`pnpm lint`（`tsc --noEmit`）与 `pnpm build` 均通过；`git diff --check` 通过。
+- 提交：本条目所在的本地提交（未 push、未打包、未升版）。
+- 未完成／下一步：真实 ChatGPT 网页下网页音频静音是否影响正在进行的语音会话、常驻麦克风与 AI 对话双开关联动的观感仍需人工验收；自动测试覆盖独立状态、调用顺序和本地 UI，不覆盖真实网页音频输出。
+- 注意／线索：没有操作真实登录、学习档案或 `tmp/dev-profile`。`temporary=true` 不会覆盖用户的 `bookAudioEnabled` 偏好；本地朗读结束后的恢复 effect 只在 `hidden` 为假、无进行中工作和音频 idle 时运行。默认英语要求可由用户在提示词设置中修改，但本次测试只验证模板可编辑与发送路径。
+
 ## 2026-12-31 09:31 +08:00 | DSH（DeepSeek Harness） | 类阅读器精读界面、分页与语音字幕
 
 - 目标／验收标准：按用户确认的交互改造精读页：允许跨自然段组成精读单元；语音分连续播放与单句循环；点击任意句跳到该句播放，去掉上一句/下一句按钮；连续滚动阅读但提供页码与输入跳页；像常规阅读软件一样支持背景、字体、字号、行距；语音陪读开启后显示对话字幕并可切换；保留既有精读单元、预取、盲听、词典、收藏和自动静音。不操作真实账号或 `tmp/dev-profile`，不升版、打包或 push。

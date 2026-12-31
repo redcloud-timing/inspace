@@ -1,6 +1,6 @@
 import { protocol } from 'electron'
 import { saveTextAnnotation } from './text-annotation'
-import { BookVoice, bookVoiceOpening } from './book-voice'
+import { BookVoice, resolveBookVoiceOpening } from './book-voice'
 import { BookStore } from './book-store'
 import { TrainerService } from './trainer-service'
 import { TrainerStore } from './trainer-store'
@@ -103,6 +103,7 @@ let books: BookStore
 let importingBook = false
 let startingBookVoice: AbortSignal | undefined
 let bookSession: { id: string; opening?: string; voice?: BookVoice; conversation?: BookConversationBinding } | undefined
+let bookAudioEnabled = true
 let transferBusy = false
 const learningTransfer = new LearningTransfer()
 let audioNotebook: LearningNotebook | undefined
@@ -194,7 +195,6 @@ function createBookVoice(bookId: string): BookVoice {
       return !!bookSession.conversation?.url && bookSession.conversation.url === url
     },
     pause: async () => {
-      chatHostView?.webContents.setAudioMuted(true)
       await sendWebGate(false)
       microphoneGate.active = false
       announceMicrophone()
@@ -217,11 +217,7 @@ function createBookVoice(bookId: string): BookVoice {
       if (!input.ok) throw new Error(input.message)
       microphoneGate.active = true
       announceMicrophone()
-      chatHostView?.webContents.setAudioMuted(false)
-    },
-    failed: error => {
-      diagnostics?.write('book-voice-auto-mute-failed', { error: error instanceof Error ? error.message : 'unknown' })
-      announceAutomation({ phase: 'failed', message: '回答结束后自动静音未获确认，请回到书页点击静音，或在 ChatGPT 网页关闭麦克风。', recoverable: true })
+      chatHostView?.webContents.setAudioMuted(!bookAudioEnabled)
     }
   })
   return voice
@@ -392,7 +388,6 @@ function handleEvent(event: Omit<TranscriptEvent, 'id' | 'sessionId'>): void {
     next.isSetup = false
   }
   events = mergeTranscriptEvent(events, next); store.upsertEvent(next); broadcast('transcript:event', next)
-  if (bookSession?.voice && bookSession.id === activeSession.id) bookSession.voice.handleTranscript(next)
   diagnostics?.write('transcript', { sessionId: activeSession.id, speaker: next.speaker, status: next.status, characters: next.text.length, total: events.length })
 }
 
@@ -437,6 +432,7 @@ async function prepareWebPractice(topic: string, level: string | undefined, stre
     ),
   } :
     bookOpening ? { id: session.id, opening: bookOpening } : undefined
+  if (bookOpening instanceof BookVoice) bookAudioEnabled = true
   beginWebAdapter()
   const captureChat = async () => {
     const binding = bookSession?.voice && bookSession.id === session.id ? bookSession.conversation : undefined
@@ -789,7 +785,8 @@ function installIpc(): void {
       announceMicrophone()
       const voice = createBookVoice(source.id)
       try {
-        return await prepareWebPractice('语音精读 · ' + source.title.slice(0, 60), undefined, 'light', 'voice', undefined, bookVoiceOpening, signal, [], undefined, voice)
+        return await prepareWebPractice('语音精读 · ' + source.title.slice(0, 60), undefined, 'light', 'voice', undefined,
+          resolveBookVoiceOpening(appSettings.practicePreferences().promptOverrides), signal, [], undefined, voice)
       } finally { if (startingBookVoice === signal) startingBookVoice = undefined }
     }, () => undefined), showOverlay, reportSubtitleVisibilityError)
   })
@@ -810,6 +807,21 @@ function installIpc(): void {
     return voice.resume(books.resolve(at))
   })
   handle('books:mute', (_event, id) => currentVoice(id).pause())
+  handle('books:context', async (_event, id, at) => {
+    const voice = currentVoice(id)
+    const binding = bookSession?.conversation
+    const sessionId = activeSession?.id
+    if (!binding) throw new Error('尚未确认 ChatGPT 对话地址，暂时无法同步。')
+    const conversation = binding.url ?? await binding.wait()
+    if (activeSession?.id !== sessionId || bookSession?.voice !== voice || bookSession.conversation !== binding) throw new Error('书籍语音讨论已结束。')
+    if (!conversation) throw new Error('尚未确认 ChatGPT 对话地址，暂时无法同步。')
+    return voice.context(books.resolve(at))
+  })
+  handle('books:audio', (_event, id, enabled, temporary = false) => {
+    currentVoice(id)
+    if (!temporary) bookAudioEnabled = enabled
+    chatHostView?.webContents.setAudioMuted(!enabled)
+  })
   handle('practice:preferences:get', () => appSettings.practicePreferences())
   handle('companion:state', () => companion.state)
   handle('companion:start', (event, request) => {
@@ -847,7 +859,7 @@ function installIpc(): void {
     if (chatHostView) void loadConnectionUrl(chatHostView.webContents, CHATGPT_URL).catch(() => undefined)
     adapter?.stop(); adapter = undefined; stopSessionCheckpoint(true)
     if (activeSession) store.abortSession(activeSession.id)
-    activeSession = undefined; bookSession = undefined; events = []; companion.clear(); microphoneGate.end(); announceMicrophone()
+      activeSession = undefined; bookSession = undefined; bookAudioEnabled = true; events = []; companion.clear(); microphoneGate.end(); announceMicrophone()
     announceAutomation({ phase: 'idle', message: '已取消启动。' })
   })
   handle('practice:end', () => endPracticeWithSubtitles(async () => {
@@ -878,6 +890,7 @@ function installIpc(): void {
       // A book question is archived locally without a second automatic web request.
       const reviewPending = voiceStopped && bookSession?.id !== session.id
       bookSession = undefined
+      bookAudioEnabled = true
       if (reviewPending) {
         // Reserve the shared ChatGPT view now. Let the end result reach the UI
         // before starting a review that can take much longer than the archive.
