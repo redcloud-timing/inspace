@@ -46,6 +46,9 @@ jobs:
       - name: Install ffmpeg for media-boundary tests
         run: choco install ffmpeg --no-progress -y
 
+      - name: Check task references
+        run: node scripts/task.mjs --check
+
       - name: Type check
         run: pnpm lint
 

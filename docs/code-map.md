@@ -1,5 +1,18 @@
 # inspace Code Map
 
+## 按任务速查
+
+运行 `node scripts/task.mjs 6` 提取对应行和测试。下列摘要供首次定位，变更边界时再按命令给出的行号读详细章节。任务来源 docs/tasks.md，新增模块同步 scripts/task.mjs，CI 用 --check 验证。
+
+- 视频｜speech_segments 词时间 → 自然句 → 播放块 → shared/trainer → TrainerStore → VideoTrainer。按 sentenceIndex 分组，兼容旧无标记材料，注意迁移和原声偏移。
+- 传输｜engine 下载 → task_progress → trainer-service → TrainerTaskProgress。按任务隔离，未知总量不推算，网络与编码量分开。
+- 阅读｜epub → book-text → book-store → BookReader / useBookAudio。段落与 UTF-16 偏移恢复位置，陪读中点句不自动朗读。
+- 学习｜shared/learning-notebook → main/learning-notebook → StudyPanel / LearningCenter。下一张保存 remembered，按 offer 去重。来源见 Source-bound，选卡见 Compact complete-content。
+- 对话｜practice-options → PracticeController → ChatGPTAutomation → adapter → checkpoint → store。归档后独立窗口排队复盘，测试用离线夹具。
+- 导航｜PracticeApp → shared/types → preload → main/index。切档重绑服务，异步回调不得污染新档案。
+- 迁移｜learning-transfer 快照 → 校验 → 预览 → 新档案恢复 → 复核。测试旧 ZIP、重复导入、冲突及敏感数据排除。
+- 发布｜agent.md 和 docs/github-release.md → package.json → windows-release.yml。版本标签触发安装器验证、全新安装和正式发布。
+
 Updated 2026-12-30 for isolated background review windows, a serialized review queue and book voice conversation confirmation, on top of the 2026-10-25 video voice navigation notes: initial numbered full material, short progress messages in the same voice/chat, provider microphone unmute/readiness checks, retaining source annotations, audio caches, compact card review and learning data. AI conversation uses ChatGPT web; optional DeepSeek HTTP remains selection-only. Older release notes and QA assertions describe historical behavior.
 
 ## Start here
