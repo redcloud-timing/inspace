@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { bookUnit, sentenceText, speechChunks, type Book, type BookChapter, type BookProgress } from '../shared/books'
+import { sentenceText, speechChunks, type Book, type BookChapter, type BookProgress } from '../shared/books'
 import { userFacingError } from '../shared/user-facing-error'
 
 type Status = 'idle' | 'loading' | 'playing' | 'paused'
@@ -93,7 +93,7 @@ export function useBookPrefetch(page?: ReadingPage) {
   const pending = useRef(Promise.resolve())
   const prepared = useRef(new Set<string>())
   useEffect(() => {
-    if (!page?.progress.prefetch) { prepared.current.clear(); return }
+    if (!page) { prepared.current.clear(); return }
     const { book, progress, data, index } = page
     const { voice } = progress
     const end = Math.max(index, Math.min(progress.unitEnd ?? index, data.sentences.length - 1))
@@ -110,8 +110,6 @@ export function useBookPrefetch(page?: ReadingPage) {
           prepared.current.add(key)
         }
       }
-      await warmText(bookUnit(data, index, end).text)
-      if (cancelled) return
       let remaining = 3
       for (const s of data.sentences.slice(end + 1)) {
         if (!remaining) break

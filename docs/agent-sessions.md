@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-31 13:23 +08:00 | DSH（DeepSeek Harness） | 视频下载进度、精读自动预取与底部布局精简
+
+- 目标／验收标准：视频下载时显示下载速度和总量/已下载 MB 与总进度；书籍精读播放一句时自动预加载后面几句；精读底部删除小字提示和「精读工具」，把「开启语音陪读」做成独立核心按钮。保留既有播放、语音陪读、旧进度兼容；不操作真实账号或 `tmp/dev-profile`，不升版、打包、push。
+- 完成：`resources/trainer/task_progress.py` 的 `ffmpeg_progress` 在同一进度线程里读取 `out_time_us` 与 `total_size`，只在 starting/resolving/downloading 阶段上报 `downloadedBytes`、按采样字节增量测得的 `speedBytesPerSecond`、按输出字节/已处理时长估算的 `totalBytes`（`totalBytesEstimated: true`，至少 1 秒或目标时长 10% 后才估算）与 `etaSeconds`；转换、本地裁切的字节不算下载量，原生 yt-dlp 路径的 hooks 不变。`src/shared/trainer-task.ts` 新增可选 `totalBytesEstimated`，`src/renderer/TrainerTaskProgress.tsx` 显示「已下载 X / Y（估算）」或「已下载 X · 总大小未知」及速度、ETA。`src/renderer/useBookAudio.ts` 的 `useBookPrefetch` 以是否传入当前页为开关，去掉对旧 `progress.prefetch` 的依赖并改为只预热当前精读单元之后最多三句（含后续章节）；`BookReader.tsx` 仅在未隐藏且本地音频非 idle 时传入页面，停止/隐藏/切页会清队列，前台照常走共享 `TtsCache`。`BookReader.tsx` 与 `books.css` 删除 `editing`/`toolsOpen`、所有合并/拆分/调整分句与批量 UI、`.bk-hint` 小字；新增独立强调按钮 `.bk-voice-cta > .bk-voice-start`（开启语音陪读/连接 AI 语音），播放条下方只保留 `.bk-actions` 的盲听与收藏。旧 `unitEnd` 由 BookStore 继续校验、按单元渲染/朗读，`progress.prefetch` 仍被 schema 接受但不再控制预取。`BookReader.test.tsx` 重写为 16 项，新增 `TrainerTaskProgress.test.tsx` 2 项与 Python 用例 2 项。
+- 验证（命令和日志）：`resources/trainer/.venv/Scripts/python.exe -m unittest test_task_progress -v` 7/7（输出 `Ran 7 tests`/`OK`）；`pnpm exec vitest run src/renderer/BookReader.test.tsx` 16/16；`pnpm test --maxWorkers=2` 73 文件／496 项通过（4 项 skipped）；`pnpm lint`（`tsc --noEmit`）与 `pnpm build` 通过；用 `tmp/win-trainer/ffmpeg.exe` 对 8 秒 MP3 重编码到 stdout，`-progress` 文件输出 `total_size=64410` 与 `out_time_us=8000000`，确认管道输出也有总字节；`git diff --check` 通过。
+- 提交：本条目所在的本地提交（未 push、未打包、未升版）。
+- 未完成／下一步：真实长视频/分段下载时 FFmpeg 的字节采样与估算总量、速度稳定性及新精读底部在 1000px/700px/低高度窗口下的视觉观感需人工验收；预取只保证向 TTS 缓存提前发起请求，未缓存且网络慢时仍可能等待。
+- 注意／线索：本次未操作真实账号、登录、学习档案或 `tmp/dev-profile`。估算总量是输出字节 × 目标时长/已处理时长，不是站点精确大小，界面标「估算」；本地裁剪不会出现下载字节。旧的「在线预取 3 句」勾选和精读工具面板已移除，`shared/books.ts` 的 `prefetch`/`unitEnd` 仅保留旧进度兼容。`docs/current-state.md`、`docs/code-map.md`、`docs/ebook-learning-design.md`、`docs/video-network-progress.md` 已同步。
+
 ## 2026-12-31 10:29 +08:00 | DSH（DeepSeek Harness） | 语音陪练点句讨论与手动播放分离
 
 - 目标／验收标准：语音陪练开启后保持随时可对话；点句只更新讨论目标并同步给 AI，不自动朗读；正在本地朗读时点另一句要停止朗读并切到该句讨论，不自动播放新句；只有手动播放/重播才启动本地 TTS，并在开始时自动暂停麦克风对话、静音 AI 语音输出（会话不结束）；停止后两个开关不自动恢复；普通阅读模式点句即播不变。不操作真实账号或 `tmp/dev-profile`，不升版、打包、push。

@@ -44,6 +44,8 @@ class TaskProgress:
                              'processedSeconds', 'totalSeconds', 'completedWindows', 'totalWindows'):
                     if isinstance(value, (int, float)) and math.isfinite(value) and value >= 0:
                         self.data[key] = min(100., float(value)) if key == 'percent' else float(value)
+                elif key == 'totalBytesEstimated' and isinstance(value, bool):
+                    self.data[key] = value
             now = time.monotonic()
             if not changed and not reset and now-self.last_emit < .25 and self.data.get('percent') != 100:
                 return
@@ -75,11 +77,20 @@ def report(stage=None, **values):
 
 @contextmanager
 def ffmpeg_progress(path, seconds=None):
-    """Read FFmpeg's machine progress file without parsing human stderr."""
+    """Read FFmpeg's machine progress file without parsing human stderr.
+
+    FFmpeg writes its output audio faster than playing; total_size is the bytes
+    already written. For re-encoded range downloads the selected range has a
+    known media duration, so bytes/duration gives an estimated final size. The
+    estimate is only reported during a real download stage, never while the
+    same progress file is reused by the MP3 conversion or a local crop.
+    """
     task = current_task.get()
     stopped = threading.Event()
     def watch():
-        last = None
+        last_out = last_bytes = None
+        sampled_bytes = None
+        sampled_at = None
         while not stopped.wait(.25):
             try:
                 with open(path, 'rb') as stream:
@@ -91,12 +102,39 @@ def ffmpeg_progress(path, seconds=None):
                 if not math.isfinite(out):
                     continue
                 out = max(0., out)
-                if out == last:
+                try:
+                    size = int(values.get('total_size', ''))
+                    if size < 0:
+                        size = None
+                except ValueError:
+                    size = None
+                if out == last_out and (size is None or size == last_bytes):
                     continue
-                last = out
+                last_out = out
+                downloading = bool(task and task.data.get('stage') in ('starting', 'resolving', 'downloading'))
                 metrics = {'processedSeconds': out}
                 if seconds and seconds > 0:
                     metrics.update(totalSeconds=seconds, percent=min(99.9, out/seconds*100))
+                if downloading and size is not None:
+                    now = time.monotonic()
+                    speed = None
+                    if last_bytes is not None and size > last_bytes:
+                        if sampled_bytes is not None and sampled_at is not None and now > sampled_at:
+                            speed = (size - sampled_bytes)/(now - sampled_at)
+                        sampled_bytes, sampled_at = size, now
+                    elif last_bytes is None:
+                        sampled_bytes, sampled_at = size, now
+                    last_bytes = size
+                    metrics['downloadedBytes'] = size
+                    if speed is not None and math.isfinite(speed) and speed >= 0:
+                        metrics['speedBytesPerSecond'] = speed
+                    # Ignore the first unstable sample; a re-encoded audio stream
+                    # reaches its steady bitrate quickly and then estimates well.
+                    if size > 0 and seconds and seconds > 0 and out >= min(1., seconds * .1):
+                        total = max(size, size * seconds / out)
+                        metrics.update(totalBytes=total, totalBytesEstimated=True)
+                        if speed and total > size:
+                            metrics['etaSeconds'] = (total - size)/speed
                 if task:
                     task.update('downloading' if task.data.get('stage') in ('starting', 'resolving') else None, **metrics)
             except (OSError, ValueError):

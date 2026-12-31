@@ -16,7 +16,7 @@
 .bk-spine.tone-1 { background:#b66c48; }
 .bk-spine.tone-2 { background:#415d73; }
 .bk-spine.tone-3 { background:#8c734a; }
-.bk-grid footer,.bk-top,.bk-location,.bk-actions,.bk-playbar,.bk-options,.bk-edit div { display:flex; align-items:center; gap:8px; }
+.bk-grid footer,.bk-top,.bk-location,.bk-actions,.bk-playbar { display:flex; align-items:center; gap:8px; }
 .bk-grid footer { justify-content:space-between; gap:12px; }
 .bk-grid footer { margin:0 20px; border-top:1px solid var(--sh-line); padding:8px 0; }
 .bk-grid footer button { background:transparent; border:0; padding:6px 10px; border-radius:7px; color:#436756; }
@@ -94,18 +94,16 @@
 .bk-playbar .bk-select-field { margin-left:auto; color:var(--bk-muted); font-size:12px; }
 .bk-playbar .bk-select-field + .bk-select-field { margin-left:0; }
 .bk-replay { white-space:nowrap; }
-.bk-actions { justify-content:center; flex-wrap:wrap; gap:4px; font-size:13px; }
-.bk-hint { flex-basis:100%; text-align:center; margin-top:1px; font-size:12px; color:var(--bk-muted); }
-.bk-voice-start { color:var(--bk-accent)!important; font-weight:600; }
-.bk-tools { border-top:1px solid var(--bk-line); padding-top:8px; display:flex; flex-direction:column; gap:8px; }
-.bk-unit { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:7px 10px; border-radius:10px; background:var(--bk-soft); color:var(--bk-ink); font-size:12px; }
-.bk-unit > span { color:var(--bk-accent); font-weight:600; }
-.bk-unit small { color:var(--bk-muted); }
-.bk-options { justify-content:center; flex-wrap:wrap; font-size:12px; gap:5px; }
-.bk-options label { display:flex; align-items:center; gap:4px; color:var(--bk-muted); cursor:pointer; }
-.bk-options input { accent-color:var(--bk-accent); }
-.bk-reader .bk-edit textarea { border:1px solid var(--bk-line); border-radius:9px; padding:10px; resize:none; width:100%; height:74px; background:var(--bk-soft); color:var(--bk-ink); font-size:14px; cursor:text; }
-.bk-edit div { justify-content:center; flex-wrap:wrap; font-size:12px; gap:4px; }
+.bk-voice-cta { display:flex; justify-content:center; padding:3px 0 2px; }
+.bk-reader button.bk-voice-start { display:inline-flex; align-items:center; justify-content:center; gap:9px; width:min(100%,320px); min-height:44px; padding:9px 26px!important; border:1px solid var(--bk-accent)!important; border-radius:999px!important; background:var(--bk-soft)!important; color:var(--bk-accent)!important; font-size:15px; font-weight:700; letter-spacing:.04em; box-shadow:0 4px 14px var(--bk-shadow); transition:transform .12s,background .12s,color .12s; }
+.bk-reader button.bk-voice-start:hover:not(:disabled) { background:var(--bk-accent)!important; color:var(--bk-surface)!important; transform:translateY(-1px); }
+.bk-reader button.bk-voice-start:active:not(:disabled) { transform:translateY(0); }
+.bk-reader button.bk-voice-start:disabled { opacity:.55; box-shadow:none; }
+.bk-voice-start-icon { display:inline-grid; place-items:center; flex:none; width:24px; height:24px; border-radius:50%; background:var(--bk-accent); color:var(--bk-surface); font-size:12px; line-height:1; }
+.bk-reader button.bk-voice-start:hover:not(:disabled) .bk-voice-start-icon { background:var(--bk-surface); color:var(--bk-accent); }
+.bk-actions { justify-content:center; flex-wrap:wrap; gap:2px 4px; font-size:12px; color:var(--bk-muted); }
+.bk-actions button { color:var(--bk-muted)!important; }
+.bk-actions button:hover:not(:disabled) { color:var(--bk-ink)!important; }
 .dictionary-floating { position:fixed; z-index:70; right:26px; bottom:170px; width:min(340px,calc(100vw - 32px)); max-height:min(480px,60vh); overflow:auto; }
 
 @media(max-width:1000px) {
@@ -121,7 +119,6 @@
   .bk-text { padding-inline:16px; }
   .bk-voice-state small { display:none; }
   .bk-play-status { display:none; }
-  .bk-hint { font-size:11px; }
 }
 @media(max-height:760px) {
   .sh-app .sh-sidebar { padding-top:18px; overflow:auto; }
@@ -130,9 +127,8 @@
   .sh-app .sh-sidebar nav button { padding-block:8px; }
   .sh-content.sh-book-content { padding-block:12px; }
   .bk-reader { gap:7px; }
-  .bk-dock { padding-block:6px; gap:4px; }
+  .bk-dock { padding-block:6px; gap:5px; }
   .bk-text { padding-bottom:28px; }
   .bk-appearance { padding-block:6px; }
   .bk-actions { font-size:12px; }
-  .bk-hint { margin-top:0; }
 }

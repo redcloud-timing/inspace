@@ -24,7 +24,7 @@ const metric = z.number().finite().nonnegative()
 export const trainerTaskProgressSchema = z.object({
   taskId: z.string().uuid(), sequence: metric.int(), phase: metric.int(), stage: z.enum(Object.keys(trainerTaskStages) as [keyof typeof trainerTaskStages, ...(keyof typeof trainerTaskStages)[]]),
   detail: z.enum(['range', 'full', 'retry-full', 'recognition', 'alignment']).optional(),
-  percent: metric.max(100).optional(), downloadedBytes: metric.optional(), totalBytes: metric.optional(),
+  percent: metric.max(100).optional(), downloadedBytes: metric.optional(), totalBytes: metric.optional(), totalBytesEstimated: z.boolean().optional(),
   speedBytesPerSecond: metric.optional(), etaSeconds: metric.optional(), processedSeconds: metric.optional(), totalSeconds: metric.optional(),
   completedWindows: metric.int().optional(), totalWindows: metric.int().optional(), elapsedSeconds: metric.optional(),
   networkRoute: z.enum(['direct', 'proxy']).optional()

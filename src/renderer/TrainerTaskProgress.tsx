@@ -9,7 +9,7 @@ export function TrainerTaskProgress({ progress, settings, fallback }: { progress
     <progress aria-label="当前阶段进度" max={100} value={p?.percent}/>
     <div className="vt-task-metrics">
       {p?.detail === 'retry-full' && <span>分段连接未成功，正在改用完整下载后截取。</span>}
-      {p?.downloadedBytes !== undefined && <span>{size(p.downloadedBytes)}{p.totalBytes ? ` / ${size(p.totalBytes)}` : ' · 总大小未知'}</span>}
+      {p?.downloadedBytes !== undefined && <span>已下载 {size(p.downloadedBytes)}{p.totalBytes ? ` / ${size(p.totalBytes)}${p.totalBytesEstimated ? '（估算）' : ''}` : ' · 总大小未知'}</span>}
       {p?.speedBytesPerSecond !== undefined && <span>{size(p.speedBytesPerSecond)}/秒</span>}
       {p?.etaSeconds !== undefined && <span>预计还需 {duration(p.etaSeconds)}</span>}
       {p?.processedSeconds !== undefined && <span>已处理 {duration(p.processedSeconds)}{p.totalSeconds ? ` / ${duration(p.totalSeconds)}` : ''}</span>}

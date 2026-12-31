@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { bookFonts, bookThemes, bookUnit, bookVoices, defaultBookAppearance, locate, sentenceText, type Book, type BookAppearance,
-  type BookChapter, type BookEdit, type BookPlayback, type BookPosition, type BookProgress, type BookSource } from '../shared/books'
+  type BookChapter, type BookPlayback, type BookPosition, type BookProgress, type BookSource } from '../shared/books'
 import type { MicrophoneGateState, PracticeSession } from '../shared/types'
 import { userFacingError } from '../shared/user-facing-error'
 import { DictionaryPopover, readSelectedSelection } from './DictionaryPopover'
@@ -69,18 +69,16 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
   const [lookup, setLookup] = useState('')
   const lookupAt = useRef(0)
   const [jumping, setJumping] = useState(false)
-  const [editing, setEditing] = useState(false)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
-  const [toolsOpen, setToolsOpen] = useState(false)
   const [pageInfo, setPageInfo] = useState({ page: 1, pages: 1 })
-  const split = useRef<HTMLTextAreaElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const audio = useBookAudio(setError)
   const appearance = page?.progress.appearance ?? defaultBookAppearance
   const playback: BookPlayback = page?.progress.playback ?? 'continuous'
   const playbackRef = useRef<BookPlayback>(playback)
   playbackRef.current = playback
-  useBookPrefetch(hidden || editing ? undefined : page)
+  // Prepare the next sentences only while this page is being listened to.
+  useBookPrefetch(hidden || audio.status === 'idle' ? undefined : page)
   // Keep the rest of a long chapter stable during word highlighting.
   const paragraphs = useMemo(() => {
     const data = page?.data
@@ -127,7 +125,6 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
     setPage(next)
     setSaved(false)
     setJumping(false)
-    setEditing(false)
     setLookup('')
     setReveal(false)
     void api().save(next.progress).catch(e => setError('进度未保存。' + userFacingError(e)))
@@ -223,7 +220,7 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
   const toggleVoice = async () => {
     if (!voiceId || !page) return
     if (talking || opening.current) { silence(); return }
-    if (hidden || busy || jumping || editing || lookup) return
+    if (hidden || busy || jumping || lookup) return
     stop()
     setError('')
     opening.current = true
@@ -245,7 +242,7 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
   })
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (!page || busy || hidden || editing || lookup || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
+      if (!page || busy || hidden || lookup || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey ||
         (e.target as HTMLElement).closest('textarea,input,select') || !window.getSelection()?.isCollapsed) return
       if (e.code === 'Space' && !e.repeat) { play(); e.preventDefault() }
     }
@@ -290,7 +287,6 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
   const unit = bookUnit(data, index, end)
   const text = unit.text
   const sentence = data.sentences[index]
-  const editText = sentenceText(data, sentence)
   const blind = mode === 'blind' && !reveal
   const wordBases = new Map<number, number>()
   let wordCount = 0
@@ -328,34 +324,13 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
     view.scrollTop = (pageNumber - 1) * view.clientHeight
     measure()
   }
-  const extend = () => {
-    if (busy || end >= data.sentences.length - 1) return
-    const next = { ...page, progress: { ...progress, unitEnd: end + 1 } }
-    stop()
-    show(next)
-    syncContext(next)
-  }
-  const collapse = () => {
-    if (busy || end === index) return
-    const next = position(page, index)
-    stop()
-    show(next)
-    syncContext(next)
-  }
   const toggleBlind = () => {
     if (busy) return
     stop()
     setMode(mode === 'blind' ? 'read' : 'blind')
     setReveal(false)
     setLookup('')
-    setEditing(false)
   }
-  const edit = (change: BookEdit) => void run(async () => {
-    stop()
-    const updated = await api().edit(progress, change)
-    const chapters = book.chapters.map((c, i) => i === progress.chapter ? { ...c, count: updated.sentences.length } : c)
-    show(position({ ...page, book: { ...book, chapters }, data: updated }, locate(updated, progress)))
-  })
   const favorite = async (term?: string) => {
     const at = term && lookup ? position(page, lookupAt.current).progress : progress
     await api().favorite(at, term)
@@ -477,43 +452,24 @@ export function BookReader({ initial, chat, hidden }: { initial?: BookSource; ch
         </select></label>
         <button type="button" className="bk-replay" disabled={busy} onClick={() => localAudio(() => speak(page))}>↻ 重播</button>
       </div>
-      <div className="bk-actions">
-        {!voiceId && chat.startVoice && <button type="button" className="bk-voice-start" disabled={busy || active}
+      {!voiceId && chat.startVoice && <div className="bk-voice-cta">
+        <button type="button" className="bk-voice-start" disabled={busy || active}
           title="启动后保持静音；点击句子会把当前精读单元和附近段落同步给 ChatGPT，再手动开启对话提问"
           onClick={() => {
-            stop(); setEditing(false); setLookup('')
+            stop(); setLookup('')
             void run(async () => {
               if (chat.ready) await chat.startVoice!(progress)
               else await window.speaksub.showConnectionPage()
             })
-          }}>{chat.ready ? '开启语音陪读' : '连接 AI 语音'}</button>}
+          }}><span className="bk-voice-start-icon" aria-hidden="true">✦</span>{chat.ready ? '开启语音陪读' : '连接 AI 语音'}</button>
+      </div>}
+      <div className="bk-actions">
         {mode === 'read' ? <button type="button" disabled={busy} onClick={toggleBlind}>盲听</button> : <>
           <button type="button" disabled={busy} onClick={() => setReveal(value => !value)}>{reveal ? '重新遮住' : '显示原文'}</button>
           <button type="button" disabled={busy} onClick={toggleBlind}>退出盲听</button>
         </>}
         {!blind && <button type="button" disabled={busy || saved} onClick={() => void run(() => favorite())}>{saved ? '★ 已收藏' : '☆ 收藏原句'}</button>}
-        <button type="button" disabled={busy} aria-expanded={toolsOpen} onClick={() => setToolsOpen(value => !value)}>精读工具{end > index ? ` · ${end - index + 1} 句` : ''}</button>
-        <span className="bk-hint">{voiceId ? '拖动阅读，点击任意句即可选中该句并与 AI 讨论；手动播放才朗读，并自动静音 AI 对话（麦克风与 AI 语音均需手动重新打开）。' : playback === 'loop' ? '拖动阅读，点击任意句设为循环；当前句会一直重复。空格播放或暂停。' : '拖动阅读，点击任意句从现在开始朗读；连续播放会自动读下去。空格播放或暂停。'}</span>
       </div>
-      {toolsOpen && <div className="bk-tools" aria-label="精读工具">
-        <div className="bk-unit" role="group" aria-label="精读单元">
-          <span>{end > index ? `精读单元 · 第 ${index + 1}–${end + 1} 句` : '单句精读'}</span>
-          {end > index && <button type="button" disabled={busy} onClick={collapse}>拆回首句</button>}
-          <button type="button" disabled={busy || end >= data.sentences.length - 1} onClick={extend}>再并入一句</button>
-          {end > index && <small>跨段时自动包含中间句</small>}
-        </div>
-        <div className="bk-options">
-          <label title="允许 Edge 在线准备当前精读单元和后续 3 句，按本书记住"><input type="checkbox" checked={!!progress.prefetch} disabled={busy}
-            onChange={e => update({ prefetch: e.target.checked })}/> 在线预取 3 句</label>
-          {!voiceId && <button type="button" disabled={busy || active} onClick={() => { stop(); setEditing(!editing); setLookup('') }}>调整分句</button>}
-        </div>
-        {editing && <div className="bk-edit">
-          <textarea ref={split} readOnly aria-label="在分句位置点击" value={editText}/>
-          <div><button type="button" disabled={busy} onClick={() => edit(sentence.offset + data.paragraphs[sentence.paragraph].slice(sentence.offset, sentence.end).indexOf(editText) + (split.current?.selectionStart ?? 0))}>在光标处分句</button>
-            <button type="button" disabled={busy || data.sentences[index + 1]?.paragraph !== sentence.paragraph} onClick={() => edit('merge')}>与下句合并</button>
-            <button type="button" disabled={busy} onClick={() => edit('reset')}>还原本段</button></div>
-        </div>}
-      </div>}
     </div>
     {lookup && <DictionaryPopover key={lookup} query={lookup} sentence={text} favoriteTerm={lookup} onFavorite={favorite} onClose={() => setLookup('')} className="dictionary-floating"/>}
   </section>

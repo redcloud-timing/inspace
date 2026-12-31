@@ -17,8 +17,8 @@
 ## 进度含义
 
 - 解析：正在获取视频信息、准备网络路线，显示已用时间。
-- 下载：原生下载有总大小时显示百分比、大小、速度和预计剩余时间；未知总量时显示已下载字节，进度条不填伪造百分比。
-- FFmpeg 范围下载／本地裁切：根据机器进度 `out_time_us` 显示已处理的音频时长；已知目标时长时换算当前阶段百分比。它反映音频时间进度，不代表网络字节百分比。
+- 下载：原生下载有总大小时显示百分比、已下载／总大小、速度和预计剩余时间；未知总量时显示已下载字节，进度条不填伪造百分比。
+- FFmpeg 范围下载：根据机器进度 `out_time_us` 与 `total_size` 显示已处理的音频时长、已下载字节和按已写字节增量测得的速度；估算总量只在下载阶段且已有稳定样本（至少 1 秒或目标时长 10%）后显示为「已下载 X / Y（估算）」，并据此给出预计剩余时间。估算值来自输出字节与已处理时长的比例，不是站点提供的精确大小；转换或本地裁切的 `total_size` 不算下载量，也不会出现在下载指标里。
 - 转换／人声分离／模型准备：提供阶段状态；没有可靠总量时进度条为等待状态。首次准备模型可能联网下载。
 - 识别与对齐：显示已完成／总音频窗口及百分比；准备模型后恢复窗口计数。
 - 保存：只有材料校验和本地写入成功后任务才完成。
@@ -40,6 +40,7 @@
 
 - 应用全套：43 文件／276 项通过。专项包括 PAC 路线解析、HTTP 代理、带认证的 SOCKS5、显式代理失败及安全提示、4 MB 隧道缓冲区完整性、设置持久化、主窗口限制、取消与迟到事件、未知总量及阶段切换。
 - Python：后端 14 项、分段 17 项、任务进度 5 项通过；严格 TypeScript 和生产构建通过。
+- 2026-12-31 补充：FFmpeg 范围下载字节／速度／估算总量及本地裁切不报字节的 Python 用例 2 项新增，`test_task_progress` 7 项通过；`TrainerTaskProgress.test.tsx` 2 项验证估算总量、未知总量和速度文案，随全量 73 文件／496 项通过（4 项按条件跳过）。
 - `tmp/qa-network-progress.cjs`：真实 Electron、Chromium PAC、preload、IPC、Python、yt-dlp、原声文件。网页与媒体分别经过两个代理；另验证系统路由、指定代理、下载百分比、进度栏在可视区域、取消不写材料、取消后新服务导入、设置重启保留。3 次成功导入，零渲染错误；媒体字节与源 MP3 一致。未改变用户系统代理或 TUN。
 - `tmp/qa-youtube-proxy.cjs`：用户 YouTube 链接 `vDrhSXHOte0&t=2s`，2–32 秒真实下载、分段对齐、30 秒原声播放、Range 和持久化通过；界面显示下载阶段的实测非零百分比。新日志 `tmp/qa-youtube-network-progress.log`，进度截图 `tmp/youtube-network-progress.png`。
 - 日志：`tmp/app-network-progress.log`、`backend-network-progress.log`、`python-task-progress.log`、`python-segmentation-network.log`、`build-network-progress.log`、`qa-network-progress.log`。截图 `tmp/network-progress.png`；测量事件 `tmp/network-progress-events.json`。
