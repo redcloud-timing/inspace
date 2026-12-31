@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-31 16:58 +08:00 | DSH（DeepSeek Harness） | v0.3.2 发布、CI 修复与 GitHub Release
+
+- 目标／验收标准：按用户“可以提交一版，同时更新github端的内容，创建release”的授权，把 v0.3.2 的源码、标签、验证和正式 GitHub Release 收口；不操作真实账号或 `tmp/dev-profile`。
+- 完成：版本升至 0.3.2，更新 README 下载链接、新增 `docs/releases/v0.3.2.md`，打包配置未改；补齐 `resources/trainer/requirements-test.txt` 的 multipart、faster-whisper、ctranslate2、wordsegment 轻量测试依赖，让 CI 通过 `pnpm test:trainer` + `SPEAKHUB_TEST_PYTHON=python` 在干净 runner 运行；第二次 Verify 暴露 runner 无 ffmpeg 后，在 `.github/workflows/ci.yml` 增加 `choco install ffmpeg --no-progress -y`。推送 `main` 与 `v0.3.2` 标签后，Build Windows installer run `52934273851` 完成构建、安装器验证、全新安装测试并发布正式 Release；GitHub 资产 `inspace-0.3.2-Setup.exe` 372,778,814 字节，SHA-256 `22299369B83C695FCE4C025EA7B56F51E4BAA77A2B2ED0604D166ADD99283BE7`，NotSigned。同步 `docs/current-state.md`。
+- 验证（命令和日志）：本地 `pnpm lint`、`pnpm test --maxWorkers=2`（73 文件／508 通过、4 skipped）、`pnpm test:trainer`（bundled，50 tests OK）、`pnpm build`、`pnpm test:qa`（6 Electron + 4 ChatGPT 快照）、`pnpm package:win` 均通过；本地 `release/inspace-0.3.2-Setup.exe` 372,779,843 字节，SHA-256 `99AB5076E6E7DAEE1541971E7F959A3AEFE04C1B59C9F0990D484D8815533B77`（与 GitHub 资产为不同构建，勿混用）。GitHub Actions：main Verify run `52933631268` success；`v0.3.2` 标签 Verify run `52934273807` success；Build Windows installer run `52934273851` success（全部步骤含 Publish release）。发布后 `GET /repos/redcloud-timing/inspace/releases/tags/v0.3.2` 返回 published、非 draft、非 prerelease、资产 state uploaded，digest 与 Release 文案一致。
+- 提交：`cbf28c5`（release: prepare v0.3.2）、`a1c967e`（ci: install ffmpeg for trainer media tests），标签 `v0.3.2` 指向 `a1c967e`；Release <https://github.com/redcloud-timing/inspace/releases/tag/v0.3.2>；本条日志与状态文档的提交随后生成。
+- 未完成／下一步：安装包未做代码签名，Windows SmartScreen 可能提示未知发布者；真实 ChatGPT 账号链路、语音回复时序、视频自然句切分、安装后人工界面体验未验收；NSIS 安装器不保证字节级可复现，后续若需可复现发布应固定时间戳并双构建对比。
+- 注意／线索：首次 Verify 缺口是轻量测试依赖，第二次是 clean runner 缺 ffmpeg；本地无 ffmpeg 的环境可复用 bundled runtime（`pnpm test:trainer` 默认选择）。默认 pnpm store 与本机不一致时 `pnpm install --frozen-lockfile --store-dir tmp/pnpm-store` 可绕过 `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`。本机默认 TEMP 在受限宿主下权限不足，验证 Electron QA/训练器时指向仓库 `tmp/`。
+
 ## 2026-12-31 16:10 +08:00 | DSH（DeepSeek Harness） | 工程收口：QA/Python/CI 入库、主进程拆分、离线诊断与安装包瘦身
 
 - 目标／验收标准：收紧交接文档；把 Electron QA 脚本和 Python 测试纳入仓库与 CI；从 `src/main/index.ts` 拆出字幕浮窗所有权并把 ChatGPT 页面兼容性诊断做成离线可回放；核对并尝试缩减安装包；不升版、不 push、不创建 Release，不操作真实账号或 `tmp/dev-profile`。
