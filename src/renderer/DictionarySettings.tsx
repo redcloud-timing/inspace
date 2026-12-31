@@ -5,9 +5,9 @@ import { userFacingError } from '../shared/user-facing-error'
 const KIND_INFO: Record<DictionaryAssetKind, { title: string; description: string; importLabel: string; hint: string }> = {
   text: {
     title: '文字词库',
-    description: 'SQLite 词典（含音标、双语释义、例句、搭配与词形索引）',
+    description: 'SQLite 词典（含英英/双语释义、音标、例句、搭配与词形索引）',
     importLabel: '导入文字词库…',
-    hint: '支持 open-learner-dict 发布包中的 SQLite 文件或包含词典数据库的 ZIP。'
+    hint: '请先从 Open Learner Dict 发布页下载 SQLite 词库（ZIP），再点击「导入文字词库…」选择该 ZIP 或解压出的 .sqlite 文件。'
   },
   audio: {
     title: '单词发音（英音 / 美音）',
@@ -38,7 +38,7 @@ function AssetStatusText({ asset }: { asset: DictionaryAssetStatus }) {
 export function DictionarySettings() {
   const [status, setStatus] = useState<DictionaryStatus>()
   const [loading, setLoading] = useState(true)
-  const [busy, setBusy] = useState<DictionaryAssetKind | 'refresh' | 'open'>()
+  const [busy, setBusy] = useState<DictionaryAssetKind | 'refresh' | 'open' | 'download'>()
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
@@ -97,6 +97,15 @@ export function DictionarySettings() {
     finally { setBusy(undefined) }
   }
 
+  const openDownloadPage = async () => {
+    setBusy('download')
+    setNotice('')
+    setError('')
+    try { await window.speaksub.dictionary.openDownloadPage() }
+    catch (err) { setError(userFacingError(err, '打开下载页面失败，请稍后重试。')) }
+    finally { setBusy(undefined) }
+  }
+
   const kinds: DictionaryAssetKind[] = ['text', 'audio', 'examples']
 
   return <section className="sh-settings-panel dictionary-settings">
@@ -108,6 +117,13 @@ export function DictionarySettings() {
       <button className="sh-secondary" disabled={busy !== undefined} onClick={() => { setBusy('refresh'); void load(true).finally(() => setBusy(undefined)) }}>{loading || busy === 'refresh' ? '读取中…' : '刷新状态'}</button>
     </div>
     <p>离线查词由 Open Learner Dict 提供。文字词库与音频资源分开管理，更新或移除词库不会改动你的收藏、复习进度和对话记录；查词不会请求在线翻译或大模型。</p>
+    {status && !status.text.installed && !status.text.path && <div className="dict-download-guide" role="note">
+      <div>
+        <strong>首次使用：先下载文字词库</strong>
+        <p>本应用不附带词库文件。请在 Open Learner Dict 发布页下载 SQLite 文字词库的 ZIP，然后点击下方「导入文字词库…」选择该 ZIP 或解压出的 .sqlite 文件。单词与例句音频是可选项，不影响查词。</p>
+      </div>
+      <button className="sh-secondary" disabled={busy !== undefined} onClick={() => void openDownloadPage()}>{busy === 'download' ? '正在打开…' : '打开下载页面'}</button>
+    </div>}
     {notice && <p className="sh-muted" role="status">{notice}</p>}
     {error && <p className="sh-error" role="alert">{error}</p>}
     {loading && !status && <p className="sh-muted">正在读取安装状态…</p>}
@@ -133,6 +149,7 @@ export function DictionarySettings() {
               {asset.error && <p className="dict-asset-meta">{asset.error}</p>}
             </div>
             <div className="dict-asset-actions">
+              {kind === 'text' && !asset.installed && <button className="sh-secondary" disabled={busy !== undefined} onClick={() => void openDownloadPage()}>{busy === 'download' ? '正在打开…' : '下载词库'}</button>}
               <button className="sh-secondary" disabled={busy !== undefined} onClick={() => void importAsset(kind)}>{busy === kind ? '处理中…' : asset.installed ? '更新 / 重新导入…' : info.importLabel}</button>
               {asset.installed && <button className="sh-secondary danger" disabled={busy !== undefined} onClick={() => void removeAsset(kind)}>{removing ? '移除中…' : '移除'}</button>}
             </div>

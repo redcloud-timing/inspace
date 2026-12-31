@@ -52,6 +52,7 @@ describe('DictionaryPopover', () => {
   let root: Root
   let lookup: ReturnType<typeof vi.fn>
   let audio: ReturnType<typeof vi.fn>
+  let openDownloadPage: ReturnType<typeof vi.fn>
   let view: HTMLElement
 
   const flush = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() }
@@ -65,7 +66,8 @@ describe('DictionaryPopover', () => {
       return found(software)
     })
     audio = vi.fn(async () => ({ found: false, message: '离线发音资源未安装，可在设置中导入音频 MDD，文字查词不受影响。' }))
-    ;(window as unknown as { speaksub: unknown }).speaksub = { dictionary: { lookup, audio } }
+    openDownloadPage = vi.fn(async () => undefined)
+    ;(window as unknown as { speaksub: unknown }).speaksub = { dictionary: { lookup, audio, openDownloadPage } }
   }
 
   beforeEach(() => {
@@ -98,44 +100,47 @@ describe('DictionaryPopover', () => {
     expect(decode).not.toHaveBeenCalled()
   })
 
-  it('shows bilingual data, switches to English-only and follows inline words with back navigation', async () => {
+  it('shows English first, reveals Chinese on demand and follows inline words with back navigation', async () => {
     const onFavorite = vi.fn(async () => undefined)
     await render(<DictionaryPopover query="software" sentence="We use software every day." favoriteTerm="software" onFavorite={onFavorite} onClose={() => undefined}/>)
     expect(view.querySelector('.dict-headword')?.textContent).toBe('software')
     let text = view.textContent ?? ''
-    expect(text).toContain('软件, 软件程序')
     expect(text).toContain('programs used by a computer')
-    expect(text).toContain('你需要在电脑上安装新软件。')
-    expect(text).toContain('常用搭配')
-    expect(text).toContain('computer software')
-    expect(text).toContain('近义词辨析')
-    expect(text).toContain('software 指软件，program 可指单个程序。')
+    expect(text).toContain('You need to install new software on your computer.')
     expect(text).toContain('难度 A2')
-    expect(text).toContain('用法提示')
-    expect(text).toContain('不可数名词。')
-    expect(text).toContain('相关短语与搭配')
-    expect(text).toContain('software engineer')
     expect(text).toContain('CC BY-SA 4.0')
+    expect(text).not.toContain('软件, 软件程序')
+    expect(text).not.toContain('你需要在电脑上安装新软件。')
+    expect(text).not.toContain('software 指软件，program 可指单个程序。')
+    expect(text).not.toContain('计算机软件')
+    expect(text).not.toContain('不可数名词。')
+    expect(view.querySelector<HTMLDetailsElement>('.dict-more')?.open).toBe(false)
+    expect(view.querySelector('.dict-more')?.textContent).toContain('computer software')
+    expect(view.querySelector('.dict-more')?.textContent).not.toContain('计算机软件')
     expect(view.querySelector('[aria-label="播放英式发音"]')).toBeTruthy()
     expect(view.querySelector('[aria-label="播放美式发音"]')).toBeTruthy()
     expect(view.querySelector('[aria-label="播放例句发音"]')).toBeTruthy()
 
-    const englishButton = Array.from(view.querySelectorAll<HTMLButtonElement>('.dict-mode button')).find(button => button.textContent === 'English')!
-    await act(async () => { englishButton.click(); await flush() })
+    const toggle = view.querySelector<HTMLButtonElement>('.dict-zh-toggle')!
+    expect(toggle.textContent).toBe('显示中文')
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    await act(async () => { toggle.click(); await flush() })
     text = view.textContent ?? ''
-    expect(text).not.toContain('软件, 软件程序')
-    expect(text).not.toContain('你需要在电脑上安装新软件。')
-    expect(text).not.toContain('不可数名词。')
+    expect(text).toContain('软件, 软件程序')
+    expect(text).toContain('你需要在电脑上安装新软件。')
+    expect(text).toContain('software 指软件，program 可指单个程序。')
+    expect(text).toContain('计算机软件')
+    expect(text).toContain('不可数名词。')
     expect(text).toContain('programs used by a computer')
-
-    const bilingualButton = Array.from(view.querySelectorAll<HTMLButtonElement>('.dict-mode button')).find(button => button.textContent === '英汉')!
-    await act(async () => { bilingualButton.click(); await flush() })
-    expect(view.textContent).toContain('软件, 软件程序')
+    expect(toggle.textContent).toBe('隐藏中文')
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
 
     const computerButton = Array.from(view.querySelectorAll<HTMLButtonElement>('.dict-inline-word')).find(button => button.textContent === 'computer')!
     await act(async () => { computerButton.click(); await flush() })
     expect(view.querySelector('.dict-headword')?.textContent).toBe('computer')
-    expect(view.textContent).toContain('计算机, 电脑')
+    expect(view.textContent).toContain('an electronic machine that stores and processes information')
+    expect(view.textContent).not.toContain('计算机, 电脑')
+    expect(view.querySelector<HTMLButtonElement>('.dict-zh-toggle')?.textContent).toBe('显示中文')
     expect(lookup).toHaveBeenLastCalledWith('computer', 'We use software every day.')
 
     const favorite = view.querySelector<HTMLButtonElement>('.dict-favorite')!
@@ -148,8 +153,40 @@ describe('DictionaryPopover', () => {
     const back = view.querySelector<HTMLButtonElement>('.dict-back')!
     await act(async () => { back.click(); await flush() })
     expect(view.querySelector('.dict-headword')?.textContent).toBe('software')
-    expect(view.textContent).toContain('软件, 软件程序')
+    expect(view.textContent).toContain('programs used by a computer')
+    expect(view.textContent).not.toContain('软件, 软件程序')
     expect(view.querySelector('.dict-back')).toBeNull()
+  })
+
+  it('lets a Chinese-only entry reveal its definition on demand', async () => {
+    const chineseOnly = makeEntry('serendipity', {
+      senses: [{
+        id: 's1', index: 1, pos: 'n.', zh: '意外发现珍奇事物的能力', register: [],
+        examples: [], patterns: [], relations: []
+      }]
+    })
+    lookup.mockResolvedValueOnce(found(chineseOnly))
+    await render(<DictionaryPopover query="serendipity"/>)
+    expect(view.textContent).toContain('该词条暂无英文释义，中文释义可按需显示。')
+    expect(view.textContent).not.toContain('意外发现珍奇事物的能力')
+    const reveal = view.querySelector<HTMLButtonElement>('.dict-zh-reveal')!
+    await act(async () => { reveal.click(); await flush() })
+    expect(view.textContent).toContain('意外发现珍奇事物的能力')
+  })
+
+  it('guides the user to download a dictionary when none is installed', async () => {
+    lookup.mockResolvedValueOnce({
+      found: false, query: 'software', normalizedQuery: 'software', entries: [], suggestions: [],
+      version: '', license: 'CC BY-SA 4.0', missingTextDictionary: true,
+      message: '尚未安装文字词库。请先下载 Open Learner Dict 文字词库，再在设置 → 本地词典中手动导入（SQLite 文件或 ZIP）。'
+    })
+    await render(<DictionaryPopover query="software"/>)
+    const missing = view.querySelector('.dict-missing')
+    expect(missing?.textContent).toContain('尚未安装文字词库')
+    expect(missing?.textContent).toContain('导入文字词库')
+    const download = missing?.querySelector<HTMLButtonElement>('.dict-download-btn')!
+    await act(async () => { download.click(); await flush() })
+    expect(openDownloadPage).toHaveBeenCalledTimes(1)
   })
 
   it('keeps lookup usable when audio assets are missing', async () => {
@@ -159,7 +196,7 @@ describe('DictionaryPopover', () => {
     await act(async () => { buttons[0].click(); await flush() })
     expect(audio).toHaveBeenCalledWith({ audioKey: '\\uk\\software.mp3' })
     expect(view.querySelector('.dict-audio-message')?.textContent).toContain('离线发音资源未安装')
-    expect(view.textContent).toContain('软件, 软件程序')
+    expect(view.textContent).toContain('programs used by a computer')
     expect(view.querySelector('.dict-headword')?.textContent).toBe('software')
   })
 
@@ -171,7 +208,7 @@ describe('DictionaryPopover', () => {
     const chip = Array.from(view.querySelectorAll<HTMLButtonElement>('.dict-chip')).find(button => button.textContent === 'software')!
     await act(async () => { chip.click(); await flush() })
     expect(view.querySelector('.dict-headword')?.textContent).toBe('software')
-    expect(view.textContent).toContain('软件, 软件程序')
+    expect(view.textContent).toContain('programs used by a computer')
     await act(async () => {
       view.querySelector('.dictionary-popover')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     })

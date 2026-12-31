@@ -14,6 +14,15 @@
 - 注意／线索：
 ```
 
+## 2026-12-31 15:06 +08:00 | DSH（DeepSeek Harness） | 词典查询兼容修复与英英优先显示
+
+- 目标／验收标准：不重写词典；修复查词显示“查询词典失败，请稍后重试。”；默认英英显示、中文按需展开；继续手动导入，未安装文字词库时引导下载；现有 Open Learner Dict 词库先可用，兼容 1.1 与 1.2；不操作真实账号或 `tmp/dev-profile`，不升版、打包、push。
+- 完成：根因是 1.1.0 词库没有 1.2 才有的 `synonym_groups`/`synonym_items`，读取器每次查词直接查询近义词表，异常被压成通用错误。`src/main/open-learner-dictionary.ts` 新增 `validateSchema()`，要求可识别 `meta.version` ≥ 1.1.0、`meta.core`/`meta.license` 与基础表，近义词表可选，校验失败时立即 `close()` 释放句柄。`src/main/dictionary-manager.ts` 导入时校验完整架构，损坏的已安装文件在状态中给出具体错误、查询抛出 `文字词库读取失败…`；`src/shared/dictionary.ts` 与 `src/main/preload.ts`、`src/main/index.ts` 增加 `dictionary:open-download-page`（仅应用窗口，`shell.openExternal`）。`src/renderer/DictionaryPopover.tsx` 与 `dictionary.css` 改为英文释义/例句默认显示，标题栏「显示中文／隐藏中文」按需展开，新查词和返回上一词重置为英文；近义词、搭配、用法说明、词形收进默认折叠的「更多」；纯中文词条保留英文词性并可展开中文。未安装文字词库时浮层显示下载引导与 `打开下载页面`，设置页显示首次使用下载引导并保留手动导入，音频可选。`DictionaryPopover.test.tsx` 更新为 8 项；`open-learner-dictionary.test.ts` 增至 13 项，新增合成 1.1/1.2 库、1.0 与缺表拒绝、损坏文件错误用例。
+- 验证（命令和日志）：定向 `pnpm vitest run src/renderer/DictionaryPopover.test.tsx src/main/open-learner-dictionary.test.ts src/main/local-dictionary.test.ts` 19 项通过、4 项 gated 跳过；用已安装的 `tmp/dev-profile/dictionary/assets/open-learner-dict.sqlite` 与 `.mdd` 作为只读测试源运行主进程词典测试 13/13 通过（测试只复制到临时目录，源文件未改）；全量 `pnpm test --maxWorkers=2` 73 文件／508 项通过、4 项 gated 跳过；`pnpm lint`（`tsc --noEmit`）、`pnpm build`（electron-vite）通过。
+- 提交：本条目所在的本地提交（未 push、未打包、未升版）。
+- 未完成／下一步：应用内「打开下载页面」按钮与真实窗口里的样式/交互仍待人工确认；若用户安装 1.2.0 词库会显示近义词，1.1.0 仅无近义词。未执行真实账号或学习档案操作。
+- 注意／线索：未安装时只是引导到上游 releases 手动下载并导入，不做应用内自动下载；旧版 localStorage 的词典语言偏好已不再读取，默认始终英文优先。同步更新 `docs/current-state.md`、`docs/code-map.md`。
+
 ## 2026-12-31 14:30 +08:00 | DSH（DeepSeek Harness） | 视频口语自然句分组与播放分块实现
 
 - 目标／验收标准：解决视频口语“一句被切成两句、短句被误并”的分句问题，把自然句边界与练习播放块分开：自然句只在句末标点或 ≥2.5 秒长停顿处结束，逗号／从句提示／短停顿／普通长度限制不再切句；超长自然句内部切成可播放块，但训练卡、提示预览、复盘、AI 陪练、收藏与批注保持完整自然句；旧材料兼容，不操作真实账号或 `tmp/dev-profile`，不升版、打包、push。

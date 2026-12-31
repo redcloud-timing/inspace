@@ -4,7 +4,7 @@ import { LocalDictionary } from './local-dictionary'
 import type { PromptOverrides } from '../shared/prompt-templates'
 import { buildReviewPrompt } from '../shared/review-prompt'
 import { cardUpdateSchema, learningTurns, type CardAIUpdate, type LearningCard } from '../shared/learning-notebook'
-import type { DictionaryLookupResponse } from '../shared/dictionary'
+import { DICTIONARY_MISSING_MESSAGE, type DictionaryLookupResponse } from '../shared/dictionary'
 import type { DictionaryManager } from './dictionary-manager'
 const reviewSchema = z.object({
   topic: z.string(), summary: z.string(),
@@ -93,7 +93,8 @@ export class LearningService {
     if (this.dictionaryManager) return this.dictionaryManager.lookup(query)
     return {
       found: false, query, normalizedQuery: query.toLowerCase(), entries: [], suggestions: [],
-      message: '尚未安装文字词库。请在设置 → 本地词典中导入 Open Learner Dict 的 SQLite 词库。'
+      missingTextDictionary: true,
+      message: DICTIONARY_MISSING_MESSAGE
     }
   }
   async lookup(query: string, _sentence?: string): Promise<DictionaryResult> {

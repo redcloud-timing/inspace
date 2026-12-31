@@ -14,7 +14,8 @@ const api: SpeakSubApi = {
     status: () => ipcRenderer.invoke('dictionary:status'),
     importAsset: kind => ipcRenderer.invoke('dictionary:import', kind),
     removeAsset: kind => ipcRenderer.invoke('dictionary:remove', kind),
-    openDataDir: () => ipcRenderer.invoke('dictionary:open-data-dir')
+    openDataDir: () => ipcRenderer.invoke('dictionary:open-data-dir'),
+    openDownloadPage: () => ipcRenderer.invoke('dictionary:open-download-page')
   },
   saveTextAnnotation: input => ipcRenderer.invoke('annotation:save', input),
   study: {

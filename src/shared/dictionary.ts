@@ -117,6 +117,8 @@ export interface DictionaryLookupResponse {
   normalizedQuery: string
   entries: DictionaryEntry[]
   suggestions: string[]
+  /** True when the lookup could not run because no text dictionary is installed yet. */
+  missingTextDictionary?: boolean
   message?: string
   version?: string
   license?: string
@@ -172,8 +174,12 @@ export interface DictionaryApi {
   importAsset(kind: DictionaryAssetKind): Promise<DictionaryImportResult | undefined>
   removeAsset(kind: DictionaryAssetKind): Promise<DictionaryStatus>
   openDataDir(): Promise<void>
+  /** Open the upstream release page so the user can download the dictionary manually. */
+  openDownloadPage(): Promise<void>
 }
 
 export const DICTIONARY_ATTRIBUTION = 'Open Learner Dict（open-learner-dict）'
 export const DICTIONARY_SOURCE_URL = 'https://github.com/greypapl/open-learner-dict'
+export const DICTIONARY_RELEASES_URL = 'https://github.com/greypapl/open-learner-dict/releases/latest'
 export const DICTIONARY_LICENSE = 'CC BY-SA 4.0'
+export const DICTIONARY_MISSING_MESSAGE = '尚未安装文字词库。请先下载 Open Learner Dict 文字词库，再在设置 → 本地词典中手动导入（SQLite 文件或 ZIP）。'

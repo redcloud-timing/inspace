@@ -5,7 +5,7 @@ import { basename, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import * as yauzl from 'yauzl'
 import {
-  DICTIONARY_ATTRIBUTION, DICTIONARY_LICENSE, DICTIONARY_SOURCE_URL,
+  DICTIONARY_ATTRIBUTION, DICTIONARY_LICENSE, DICTIONARY_MISSING_MESSAGE, DICTIONARY_SOURCE_URL,
   type DictionaryAssetKind, type DictionaryAssetStatus, type DictionaryAudioRequest,
   type DictionaryAudioResponse, type DictionaryImportResult, type DictionaryLookupResponse, type DictionaryStatus
 } from '../shared/dictionary'
@@ -125,7 +125,7 @@ export class DictionaryManager {
         this.dictionary = new OpenLearnerDictionary(path)
         this.dictionaryPath = path
       }
-      this.dictionary.meta()
+      this.dictionary.validateSchema()
       return true
     } catch {
       return false
@@ -147,20 +147,25 @@ export class DictionaryManager {
     const query = raw.trim()
     let dictionary: OpenLearnerDictionary | undefined
     try { dictionary = this.dictionaryInstance() } catch (error) {
-      return {
-        found: false, query, normalizedQuery: query.toLowerCase(), entries: [], suggestions: [],
-        attribution: DICTIONARY_ATTRIBUTION, license: DICTIONARY_LICENSE,
-        message: `文字词库无法读取：${describeError(error)}。请在设置 → 本地词典中重新导入。`
-      }
+      throw this.textFailure(error)
     }
     if (!dictionary) {
       return {
         found: false, query, normalizedQuery: query.toLowerCase(), entries: [], suggestions: [],
+        missingTextDictionary: true,
         attribution: DICTIONARY_ATTRIBUTION, license: DICTIONARY_LICENSE,
-        message: '尚未安装文字词库。请在设置 → 本地词典中导入 Open Learner Dict 的 SQLite 词库。'
+        message: DICTIONARY_MISSING_MESSAGE
       }
     }
-    return dictionary.lookup(raw)
+    try { return dictionary.lookup(raw) } catch (error) { throw this.textFailure(error) }
+  }
+
+  private textFailure(error: unknown): Error {
+    const detail = describeError(error)
+    if (detail.includes('Open Learner Dict') || detail.includes('词库版本')) {
+      return new Error(`${detail} 请在设置 → 本地词典中重新导入 Open Learner Dict 1.1.0 或更高版本的 SQLite 词库。`)
+    }
+    return new Error(`文字词库读取失败：${detail}。请在设置 → 本地词典中重新导入 Open Learner Dict 的 SQLite 词库。`)
   }
 
   audio(request: DictionaryAudioRequest): DictionaryAudioResponse {
@@ -207,6 +212,7 @@ export class DictionaryManager {
     if (!path) return { installed: false, license: DICTIONARY_LICENSE, attribution: DICTIONARY_ATTRIBUTION, source: DICTIONARY_SOURCE_URL }
     try {
       const db = new OpenLearnerDictionary(path)
+      db.validateSchema()
       const meta = db.meta()
       db.close()
       const entries = Number(meta.core || 0) + Number(meta.gloss || 0)
@@ -265,8 +271,7 @@ export class DictionaryManager {
       if (kind === 'text') {
         const probe = new OpenLearnerDictionary(stagedFile)
         try {
-          const meta = probe.meta()
-          if (!meta.core || !meta.license) throw new Error('meta 表缺少 core/license 信息。')
+          probe.validateSchema()
         } catch (error) {
           throw new Error(`不是有效的 Open Learner Dict 文字词库：${describeError(error)}`)
         } finally { probe.close() }

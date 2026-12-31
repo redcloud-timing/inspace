@@ -65,19 +65,19 @@
 
 .dict-tools { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 
-.dict-mode { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: #e3ece0; }
-
-.dict-mode button {
-  border: 0;
+.dict-zh-toggle {
+  border: 1px solid #cfdfca;
   border-radius: 6px;
-  padding: 2px 8px;
-  background: transparent;
-  color: #6f8275 !important;
-  font-size: 11px !important;
-  line-height: 1.7;
+  padding: 3px 9px;
+  background: #f7faf4;
+  color: #3d6853 !important;
+  font-size: 11.5px !important;
+  line-height: 1.6;
+  white-space: nowrap;
 }
 
-.dict-mode button.active { background: #fffefa; color: #2e634e !important; box-shadow: 0 1px 3px rgba(32, 48, 32, .12); }
+.dict-zh-toggle:hover { background: #eaf3e6; }
+.dict-zh-toggle.active { border-color: #a9c7ae; background: #e6f1e3; color: #275e49 !important; }
 
 .dict-close {
   width: 24px;
@@ -106,6 +106,22 @@
 .dict-not-found { padding: 10px 2px 4px; }
 .dict-not-found-title { color: #243d37 !important; font-size: 14px !important; font-weight: 650; overflow-wrap: anywhere; }
 .dict-hint { margin-top: 5px !important; }
+
+.dict-missing-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 11px; }
+.dict-download-btn, .dict-zh-reveal {
+  border: 1px solid #39735b;
+  border-radius: 8px;
+  padding: 5px 12px;
+  background: #39735b;
+  color: #fffefa !important;
+  font-size: 12px !important;
+  line-height: 1.5;
+}
+.dict-download-btn:hover:not(:disabled), .dict-zh-reveal:hover { background: #2e614b; }
+.dict-download-btn:disabled { border-color: #a9bda9; background: #edf2ea; color: #71856f !important; cursor: default; }
+.dict-missing-tip { margin-top: 9px !important; }
+.dict-missing-url { margin-top: 5px !important; color: #5c7d6c !important; font-size: 11px !important; overflow-wrap: anywhere; }
+.dict-zh-only { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
 
 .dict-suggestions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; color: #7b8d81; font-size: 11.5px; }
 
@@ -195,8 +211,8 @@
 .dict-sense-index { color: #7f9487; font-size: 11px; }
 .dict-sense-head .dict-register, .dict-sense-head .dict-grammar { margin-bottom: 0; }
 
-.dict-def-zh { color: #21392f !important; font-size: 13px !important; line-height: 1.65 !important; overflow-wrap: anywhere; }
-.dict-def-en { margin-top: 2px !important; color: #4d655b !important; font-size: 12.5px !important; line-height: 1.6 !important; overflow-wrap: anywhere; }
+.dict-def-en { margin-top: 2px !important; color: #1f3a32 !important; font-size: 13.5px !important; line-height: 1.62 !important; overflow-wrap: anywhere; }
+.dict-def-zh { margin-top: 3px !important; color: #6b7f73 !important; font-size: 12px !important; line-height: 1.6 !important; overflow-wrap: anywhere; }
 
 .dict-inline-word {
   display: inline;
@@ -240,6 +256,20 @@
 
 .dict-section { margin-top: 10px; padding-top: 9px; border-top: 1px solid #e7eee4; }
 .dict-section h4 { margin: 0 0 6px; color: #33745e; font-size: 12px; font-weight: 700; letter-spacing: .2px; }
+
+.dict-more { margin-top: 11px; padding-top: 8px; border-top: 1px solid #e7eee4; }
+.dict-more > summary {
+  color: #33745e;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.6;
+  cursor: pointer;
+  list-style-position: inside;
+  user-select: none;
+}
+.dict-more > summary:focus-visible { outline: 2px solid rgba(51, 116, 94, .55); outline-offset: 2px; border-radius: 4px; }
+.dict-more[open] > summary { margin-bottom: 2px; }
+.dict-more > .dict-section:first-of-type { border-top: 0; }
 
 .dict-synonym-group { padding: 6px 0 3px; }
 .dict-synonym-group + .dict-synonym-group { border-top: 1px dashed #e4ece0; margin-top: 4px; }
@@ -355,3 +385,17 @@
 .dictionary-settings .dict-asset-actions button.danger { color: #9a6048 !important; }
 .dictionary-settings .dict-asset-meta { color: #7b8d81; font-size: 11.5px; margin-top: 6px; }
 .dictionary-settings .dict-attribution { color: #7b8d81; font-size: 11.5px; line-height: 1.8; margin-top: 8px; }
+.dictionary-settings .dict-download-guide {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid #d8e4cf;
+  border-radius: 10px;
+  background: #f4f8ee;
+}
+.dictionary-settings .dict-download-guide strong { color: #2f5f4a; font-size: 13px; }
+.dictionary-settings .dict-download-guide p { margin: 4px 0 0; color: #60776a; font-size: 12px; line-height: 1.65; }
+.dictionary-settings .dict-download-guide button { flex: 0 0 auto; white-space: nowrap; }

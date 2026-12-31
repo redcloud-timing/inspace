@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { DictionaryManager } from './dictionary-manager'
 import { MddReader } from './mdd-reader'
 import {
@@ -75,6 +76,124 @@ describe('DictionaryManager without installed assets', () => {
     const status = manager.removeAsset('text')
     expect(status.text.installed).toBe(false)
     manager.close()
+  })
+})
+
+function createSyntheticDictionary(path: string, options: { version?: string; includeSynonyms?: boolean; omitTable?: string } = {}): void {
+  const db = new DatabaseSync(path)
+  const tables: Record<string, string> = {
+    meta: 'key TEXT PRIMARY KEY, value TEXT',
+    lookup: 'key TEXT, layer TEXT, id TEXT',
+    entries: 'id TEXT PRIMARY KEY, word TEXT, layer TEXT, ipa_us TEXT, ipa_uk TEXT, syllables TEXT, level TEXT, rank INTEGER, zipf REAL, exam_tags TEXT, list_tags TEXT, word_family TEXT, spelling_variants TEXT, affixes TEXT, inflections TEXT, confidence TEXT',
+    senses: 'sense_id TEXT PRIMARY KEY, entry_id TEXT, idx INTEGER, pos TEXT, zh TEXT, zh_hant TEXT, en_short TEXT, register TEXT, ipa_us TEXT, ipa_uk TEXT, grammar_tag TEXT',
+    examples: 'sense_id TEXT, idx INTEGER, en TEXT, zh TEXT, zh_hant TEXT',
+    sense_patterns: 'sense_id TEXT, idx INTEGER, pattern TEXT',
+    sense_relations: 'sense_id TEXT, type TEXT, idx INTEGER, related TEXT',
+    inflections: 'form TEXT, lemma TEXT, types TEXT, is_headword INTEGER',
+    collocations: 'id TEXT PRIMARY KEY, collocation TEXT, pattern TEXT, zh TEXT, zh_hant TEXT, confidence TEXT',
+    collocation_headwords: 'collocation_id TEXT, headword TEXT',
+    usage_notes: 'entry_id TEXT, kind TEXT, zh TEXT, zh_hant TEXT',
+    phrases: 'id TEXT PRIMARY KEY, phrase TEXT, type TEXT, level TEXT, kid_safe INTEGER, confidence TEXT',
+    phrase_senses: 'sense_id TEXT PRIMARY KEY, phrase_id TEXT, idx INTEGER, pos TEXT, zh TEXT, zh_hant TEXT, en_short TEXT, register TEXT',
+    proper: 'id TEXT PRIMARY KEY, word TEXT, display TEXT, zipf REAL, also_common INTEGER, confidence TEXT',
+    proper_names: 'proper_id TEXT, idx INTEGER, type TEXT, zh TEXT, zh_hant TEXT, note TEXT, note_hant TEXT'
+  }
+  if (options.includeSynonyms) {
+    tables.synonym_groups = 'group_id TEXT PRIMARY KEY, pos TEXT, core_diff_zh TEXT'
+    tables.synonym_items = 'group_id TEXT, idx INTEGER, word TEXT, entry_id TEXT, nuance_zh TEXT, register TEXT, collocation TEXT, example_en TEXT, example_zh TEXT'
+  }
+  try {
+    for (const [name, columns] of Object.entries(tables)) {
+      if (name === options.omitTable) continue
+      db.exec(`CREATE TABLE ${name} (${columns})`)
+    }
+    const insertMeta = db.prepare('INSERT INTO meta(key, value) VALUES (?, ?)')
+    insertMeta.run('version', options.version ?? '1.1.0')
+    insertMeta.run('core', '1')
+    insertMeta.run('gloss', '0')
+    insertMeta.run('license', 'CC BY-SA 4.0')
+    if (options.omitTable !== 'entries') db.exec("INSERT INTO entries(id, word, layer) VALUES ('e_software', 'software', 'core')")
+    if (options.omitTable !== 'lookup') db.exec("INSERT INTO lookup(key, layer, id) VALUES ('software', 'core', 'e_software')")
+    if (options.omitTable !== 'senses') {
+      db.exec("INSERT INTO senses(sense_id, entry_id, idx, pos, zh, en_short, register) VALUES ('s1', 'e_software', 1, 'n.', '软件', 'programs used by a computer', '[]')")
+    }
+    if (options.includeSynonyms) {
+      db.exec("INSERT INTO synonym_groups(group_id, pos, core_diff_zh) VALUES ('g1', 'n.', 'software 指软件，program 可指单个程序。')")
+      db.exec("INSERT INTO synonym_items(group_id, idx, word, entry_id, nuance_zh, register, collocation, example_en, example_zh) VALUES ('g1', 1, 'program', 'e_software', '程序', '通用', '', 'a computer program', '计算机程序')")
+    }
+  } finally { db.close() }
+}
+
+describe('schema compatibility for Open Learner Dict dictionaries', () => {
+  it('accepts a 1.1 dictionary without synonym tables and keeps lookups working', async () => {
+    const dir = temporaryDir()
+    const path = join(dir, 'open-learner-dict-1.1.sqlite')
+    createSyntheticDictionary(path, { version: '1.1.0' })
+    const dictionary = new OpenLearnerDictionary(path)
+    try {
+      expect(dictionary.validateSchema()).toEqual({ version: '1.1.0', synonymSupport: false })
+      const result = dictionary.lookup('software')
+      expect(result.found).toBe(true)
+      expect(result.entries[0].senses[0]).toMatchObject({ zh: '软件', english: 'programs used by a computer' })
+      expect(result.entries[0].synonyms).toEqual([])
+    } finally { dictionary.close() }
+
+    const manager = new DictionaryManager({ dataDir: dir })
+    try {
+      const imported = await manager.importAsset('text', path)
+      expect(imported.status.text).toMatchObject({ installed: true, version: '1.1.0', entryCount: 1 })
+      expect(manager.lookup('software').found).toBe(true)
+    } finally { manager.close() }
+  })
+
+  it('loads synonym groups from a 1.2 dictionary', () => {
+    const path = join(temporaryDir(), 'open-learner-dict-1.2.sqlite')
+    createSyntheticDictionary(path, { version: '1.2.0', includeSynonyms: true })
+    const dictionary = new OpenLearnerDictionary(path)
+    try {
+      expect(dictionary.validateSchema()).toEqual({ version: '1.2.0', synonymSupport: true })
+      const entry = dictionary.lookup('software').entries[0]
+      expect(entry.synonyms).toHaveLength(1)
+      expect(entry.synonyms[0]).toMatchObject({ id: 'g1', coreDiffZh: 'software 指软件，program 可指单个程序。' })
+      expect(entry.synonyms[0].items[0]).toMatchObject({ word: 'program', nuanceZh: '程序' })
+    } finally { dictionary.close() }
+  })
+
+  it('rejects versions older than 1.1 and dictionaries with missing required tables', async () => {
+    const dir = temporaryDir()
+    const oldPath = join(dir, 'old.sqlite')
+    createSyntheticDictionary(oldPath, { version: '1.0.0' })
+    const oldDictionary = new OpenLearnerDictionary(oldPath)
+    try {
+      expect(() => oldDictionary.validateSchema()).toThrow('需要 Open Learner Dict 1.1.0 或更高版本')
+    } finally { oldDictionary.close() }
+    const manager = new DictionaryManager({ dataDir: dir })
+    try {
+      await expect(manager.importAsset('text', oldPath)).rejects.toThrow('不是有效的 Open Learner Dict 文字词库')
+    } finally { manager.close() }
+
+    const incompletePath = join(dir, 'incomplete.sqlite')
+    createSyntheticDictionary(incompletePath, { omitTable: 'proper_names' })
+    const incomplete = new OpenLearnerDictionary(incompletePath)
+    try {
+      expect(() => incomplete.validateSchema()).toThrow('数据库缺少必要的数据表：proper_names')
+    } finally { incomplete.close() }
+  })
+
+  it('reports corrupted installed text dictionaries as lookup errors', async () => {
+    const dir = temporaryDir()
+    const badText = join(dir, 'bad.sqlite')
+    writeFileSync(badText, 'not a sqlite database')
+    const assetsDir = join(dir, 'assets')
+    mkdirSync(assetsDir, { recursive: true })
+    copyFileSync(badText, join(assetsDir, 'open-learner-dict.sqlite'))
+    const manager = new DictionaryManager({ dataDir: dir })
+    try {
+      const status = manager.status()
+      expect(status.text.installed).toBe(false)
+      expect(status.text.error).toBeTruthy()
+      expect(() => manager.lookup('software')).toThrow('文字词库读取失败')
+    } finally { manager.close() }
   })
 })
 

@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import type { DictionaryEntry, DictionaryLookupResponse } from '../shared/dictionary'
+import { DICTIONARY_RELEASES_URL, type DictionaryEntry, type DictionaryLookupResponse } from '../shared/dictionary'
 import { userFacingError } from '../shared/user-facing-error'
 import './dictionary.css'
 
-type LanguageMode = 'bilingual' | 'en'
-
-const MODE_STORAGE_KEY = 'inspace-dictionary-mode'
 const WORD_RE = /([A-Za-z][A-Za-z'’-]*)/g
 
 const LAYER_LABEL: Record<string, string> = {
@@ -60,12 +57,6 @@ export function readSelectedSelection(container: HTMLElement | null, unitSelecto
   return { text, unit }
 }
 
-function readInitialMode(): LanguageMode {
-  try {
-    return window.localStorage.getItem(MODE_STORAGE_KEY) === 'en' ? 'en' : 'bilingual'
-  } catch { return 'bilingual' }
-}
-
 function ClickableEnglish({ text, onWord }: { text: string; onWord: (word: string) => void }) {
   const parts = useMemo(() => text.split(WORD_RE), [text])
   return <>{parts.map((part, i) => i % 2 === 1
@@ -90,7 +81,9 @@ export function DictionaryPopover({ query, sentence, className = '', style, onFa
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [entryIndex, setEntryIndex] = useState(0)
-  const [mode, setMode] = useState<LanguageMode>(readInitialMode)
+  // English definitions/examples are the default. Chinese is revealed per lookup on demand.
+  const [showChinese, setShowChinese] = useState(false)
+  const [downloadBusy, setDownloadBusy] = useState(false)
   const [playing, setPlaying] = useState<string>()
   const [audioMessage, setAudioMessage] = useState('')
   const [favoriteBusy, setFavoriteBusy] = useState(false)
@@ -104,6 +97,7 @@ export function DictionaryPopover({ query, sentence, className = '', style, onFa
 
   useEffect(() => {
     setHistory([query])
+    setShowChinese(false)
   }, [query, sentence])
 
   // Following a definition or example loads another headword; saving applies to the
@@ -112,10 +106,6 @@ export function DictionaryPopover({ query, sentence, className = '', style, onFa
     setFavoriteSaved(false)
     setFavoriteError('')
   }, [currentQuery])
-
-  useEffect(() => {
-    try { window.localStorage.setItem(MODE_STORAGE_KEY, mode) } catch { /* storage may be unavailable in overlay */ }
-  }, [mode])
 
   // Keyboard focus can stay on the word button that opened the popover, so Escape is
   // handled at the window level as well as inside an already-focused popover.
@@ -167,11 +157,13 @@ export function DictionaryPopover({ query, sentence, className = '', style, onFa
     const term = text.trim()
     if (!term) return
     setFavoriteError('')
+    setShowChinese(false)
     setHistory(entries => [...entries, term])
   }, [])
 
   const goBack = () => {
     setFavoriteError('')
+    setShowChinese(false)
     setHistory(entries => entries.length > 1 ? entries.slice(0, -1) : entries)
   }
 
@@ -222,20 +214,36 @@ export function DictionaryPopover({ query, sentence, className = '', style, onFa
     }
   }
 
+  const openDownloadPage = async () => {
+    const dictionary = window.speaksub?.dictionary
+    if (!dictionary?.openDownloadPage) {
+      setError(`无法打开下载页面，请手动访问 ${DICTIONARY_RELEASES_URL} 下载词库。`)
+      return
+    }
+    setDownloadBusy(true)
+    setError('')
+    try { await dictionary.openDownloadPage() }
+    catch (err) { setError(userFacingError(err, '打开下载页面失败，请稍后重试。')) }
+    finally { setDownloadBusy(false) }
+  }
+
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape' && onClose) { event.stopPropagation(); onClose() }
   }
 
   const entry: DictionaryEntry | undefined = response?.entries[entryIndex]
-  const isEnglishOnly = mode === 'en'
-  const zhText = (value: string | undefined, fallback?: string) => (!isEnglishOnly ? value || fallback : undefined)
   const entryIpaUk = entry?.ipaUk ?? entry?.senses.find(s => s.ipaUk)?.ipaUk
   const entryIpaUs = entry?.ipaUs ?? entry?.senses.find(s => s.ipaUs)?.ipaUs
-  const visibleSenses = entry?.senses.filter(s => isEnglishOnly ? Boolean(s.english) : Boolean(s.zh || s.zhHant || s.english)) ?? []
-  const hasEnglishDefinition = Boolean(entry?.senses.some(s => s.english))
+  const visibleSenses = entry?.senses.filter(s => showChinese ? Boolean(s.zh || s.zhHant || s.english) : Boolean(s.english)) ?? []
+  const hasChineseDefinition = Boolean(entry?.senses.some(s => s.zh || s.zhHant) || entry?.properNames.some(n => n.zh || n.zhHant || n.note || n.noteHant))
   const collocations = entry?.collocations.slice(0, 16) ?? []
   const relatedCollocations = entry?.relatedCollocations.slice(0, 16) ?? []
   const wordFamily = entry?.wordFamily.slice(0, 12) ?? []
+  const hasMoreSections = Boolean(entry && (
+    entry.synonyms.length > 0 || collocations.length > 0 || relatedCollocations.length > 0 ||
+    (showChinese && entry.usageNotes.length > 0) || wordFamily.length > 0 ||
+    Object.keys(entry.inflections).length > 0 || entry.spellingVariants.length > 0
+  ))
   const headword = response?.found ? entry?.word ?? currentQuery : currentQuery
 
   return <div
@@ -256,10 +264,13 @@ export function DictionaryPopover({ query, sentence, className = '', style, onFa
         <strong className="dict-headword" title={headword}>{headword}</strong>
       </div>
       <div className="dict-tools">
-        <div className="dict-mode" role="group" aria-label="释义语言">
-          <button type="button" aria-pressed={!isEnglishOnly} className={!isEnglishOnly ? 'active' : ''} onClick={() => setMode('bilingual')}>英汉</button>
-          <button type="button" aria-pressed={isEnglishOnly} className={isEnglishOnly ? 'active' : ''} onClick={() => setMode('en')}>English</button>
-        </div>
+        <button
+          type="button"
+          className={`dict-zh-toggle ${showChinese ? 'active' : ''}`}
+          aria-pressed={showChinese}
+          title="按需显示或隐藏中文释义与例句翻译"
+          onClick={() => setShowChinese(value => !value)}
+        >{showChinese ? '隐藏中文' : '显示中文'}</button>
         {onClose && <button type="button" className="dict-close" onClick={onClose} aria-label="关闭词典">×</button>}
       </div>
     </div>
@@ -267,14 +278,24 @@ export function DictionaryPopover({ query, sentence, className = '', style, onFa
     <div className="dict-body">
       {loading && <p className="dict-loading">正在查询本地词典…</p>}
       {error && <p className="dict-error" role="alert">{error}</p>}
-      {!loading && !error && response && !response.found && <div className="dict-not-found">
-        <p className="dict-not-found-title">没有找到 “{response.query || currentQuery}”</p>
-        <p className="dict-hint">{response.message || '请检查拼写，或尝试更短的词形、原形或短语。'}</p>
-        {response.suggestions.length > 0 && <div className="dict-suggestions">
-          <span>你可能想查：</span>
-          {response.suggestions.map(item => <button type="button" key={item} className="dict-chip" onClick={() => lookup(item)}>{item}</button>)}
-        </div>}
-      </div>}
+      {!loading && !error && response && !response.found && (response.missingTextDictionary
+        ? <div className="dict-not-found dict-missing">
+          <p className="dict-not-found-title">尚未安装文字词库</p>
+          <p className="dict-hint">{response.message}</p>
+          <div className="dict-missing-actions">
+            <button type="button" className="dict-download-btn" disabled={downloadBusy} onClick={() => void openDownloadPage()}>{downloadBusy ? '正在打开…' : '打开下载页面'}</button>
+          </div>
+          <p className="dict-hint dict-missing-tip">下载 SQLite 或 ZIP 文件后，在「设置 → 本地词典」点击「导入文字词库…」。音频资源可选，不影响查词。</p>
+          <p className="dict-missing-url">{DICTIONARY_RELEASES_URL}</p>
+        </div>
+        : <div className="dict-not-found">
+          <p className="dict-not-found-title">没有找到 “{response.query || currentQuery}”</p>
+          <p className="dict-hint">{response.message || '请检查拼写，或尝试更短的词形、原形或短语。'}</p>
+          {response.suggestions.length > 0 && <div className="dict-suggestions">
+            <span>你可能想查：</span>
+            {response.suggestions.map(item => <button type="button" key={item} className="dict-chip" onClick={() => lookup(item)}>{item}</button>)}
+          </div>}
+        </div>)}
 
       {!loading && !error && response?.found && entry && <>
         {response.entries.length > 1 && <div className="dict-tabs" role="tablist" aria-label="匹配词条">
@@ -336,16 +357,12 @@ export function DictionaryPopover({ query, sentence, className = '', style, onFa
                 {sense.grammarTag && <span className="dict-grammar">{sense.grammarTag}</span>}
                 {sense.register.map(reg => <span className="dict-register" key={reg}>{reg}</span>)}
               </div>
-              {!isEnglishOnly && (sense.zh || sense.zhHant) && <p className="dict-def-zh">{sense.zh || sense.zhHant}</p>}
-              {(sense.english || (isEnglishOnly && !hasEnglishDefinition)) && <p className="dict-def-en">
-                {sense.english
-                  ? <ClickableEnglish text={sense.english} onWord={lookup} />
-                  : <span className="dict-hint">该词条暂无英文释义。</span>}
-              </p>}
+              {sense.english && <p className="dict-def-en"><ClickableEnglish text={sense.english} onWord={lookup} /></p>}
+              {showChinese && (sense.zh || sense.zhHant) && <p className="dict-def-zh">{sense.zh || sense.zhHant}</p>}
               {sense.examples.length > 0 && <ul className="dict-examples">
                 {sense.examples.slice(0, 5).map((example, index) => <li key={index}>
                   <p className="dict-example-en"><ClickableEnglish text={example.en} onWord={lookup} /></p>
-                  {!isEnglishOnly && (example.zh || example.zhHant) && <p className="dict-example-zh">{example.zh || example.zhHant}</p>}
+                  {showChinese && (example.zh || example.zhHant) && <p className="dict-example-zh">{example.zh || example.zhHant}</p>}
                   {example.audioKey && <button type="button" className="dict-mini-audio" title="播放例句发音" aria-label="播放例句发音" onClick={() => void playAudio(example.audioKey, `ex-${sense.id}-${index}`)}>{playing === `ex-${sense.id}-${index}` ? '…' : '🔊 例句'}</button>}
                 </li>)}
               </ul>}
@@ -356,64 +373,70 @@ export function DictionaryPopover({ query, sentence, className = '', style, onFa
                 </button>)}
               </div>}
             </li>)}
-          </ol> : <p className="dict-hint">{isEnglishOnly ? '该词条暂无英文释义，可切换到“英汉”查看中文释义。' : '该词条暂无释义。'}</p>}
-
-          {entry.synonyms.length > 0 && <section className="dict-section">
-            <h4>近义词辨析</h4>
-            {entry.synonyms.map(group => <div className="dict-synonym-group" key={group.id}>
-              <div className="dict-synonym-head">{group.pos && <span className="dict-pos">{group.pos}</span>}{!isEnglishOnly && group.coreDiffZh && <span className="dict-synonym-diff">{group.coreDiffZh}</span>}</div>
-              {group.items.slice(0, 12).map((item, index) => <div className="dict-synonym-item" key={`${item.word}-${index}`}>
-                <button type="button" className="dict-chip" onClick={() => lookup(item.word)}>{item.word}</button>
-                {item.register && <span className="dict-register">{item.register}</span>}
-                {!isEnglishOnly && item.nuanceZh && <p>{item.nuanceZh}</p>}
-                {item.exampleEn && <p className="dict-example-en"><ClickableEnglish text={item.exampleEn} onWord={lookup} /></p>}
-                {!isEnglishOnly && item.exampleZh && <p className="dict-example-zh">{item.exampleZh}</p>}
-              </div>)}
-            </div>)}
-          </section>}
-
-          {collocations.length > 0 && <section className="dict-section">
-            <h4>常用搭配</h4>
-            <div className="dict-chips">
-              {collocations.map(item => <span className="dict-collocation" key={item.id}>
-                <button type="button" className="dict-chip" onClick={() => lookup(item.text)}>{item.text}</button>
-                {!isEnglishOnly && (item.zh || item.zhHant) && <span className="dict-collocation-zh">{item.zh || item.zhHant}</span>}
-              </span>)}
-            </div>
-          </section>}
-
-          {relatedCollocations.length > 0 && <section className="dict-section">
-            <h4>相关短语与搭配</h4>
-            <div className="dict-chips">
-              {relatedCollocations.map(item => <span className="dict-collocation" key={item.id}>
-                <button type="button" className="dict-chip" onClick={() => lookup(item.text)}>{item.text}</button>
-                {!isEnglishOnly && (item.zh || item.zhHant) && <span className="dict-collocation-zh">{item.zh || item.zhHant}</span>}
-              </span>)}
-            </div>
-          </section>}
-
-          {!isEnglishOnly && entry.usageNotes.length > 0 && <section className="dict-section">
-            <h4>用法提示</h4>
-            {entry.usageNotes.map((note, index) => <p className="dict-usage-note" key={index}>{note.zh || note.zhHant}</p>)}
-          </section>}
+          </ol> : <div className="dict-zh-only">
+            <p className="dict-hint">{!showChinese && hasChineseDefinition ? '该词条暂无英文释义，中文释义可按需显示。' : '该词条暂无释义。'}</p>
+            {!showChinese && hasChineseDefinition && <button type="button" className="dict-zh-reveal" onClick={() => setShowChinese(true)}>显示中文释义</button>}
+          </div>}
 
           {entry.properNames.length > 0 && <section className="dict-section">
             <h4>专名</h4>
             {entry.properNames.slice(0, 6).map(item => <p className="dict-proper" key={item.index}>
               {item.type && <span className="dict-tag">{item.type}</span>}
-              {zhText(item.zh || item.zhHant) && <span> {item.zh || item.zhHant}</span>}
-              {(item.note || isEnglishOnly) && <span className="dict-hint"> {item.note}</span>}
+              {showChinese && (item.zh || item.zhHant) && <span> {item.zh || item.zhHant}</span>}
+              {showChinese && (item.note || item.noteHant) && <span className="dict-hint"> {item.note || item.noteHant}</span>}
             </p>)}
           </section>}
 
-          {(wordFamily.length > 0 || Object.keys(entry.inflections).length > 0 || entry.spellingVariants.length > 0) && <section className="dict-section">
-            <h4>词族与词形</h4>
-            <div className="dict-chips">
-              {wordFamily.map(word => <button type="button" className="dict-chip" key={word} onClick={() => lookup(word)}>{word}</button>)}
-              {Object.values(entry.inflections).slice(0, 12).map((word, index) => <button type="button" className="dict-chip" key={`${word}-${index}`} onClick={() => lookup(word)}>{word}</button>)}
-              {entry.spellingVariants.slice(0, 6).map(word => <button type="button" className="dict-chip" key={word} onClick={() => lookup(word)}>{word}</button>)}
-            </div>
-          </section>}
+          {hasMoreSections && <details className="dict-more">
+            <summary>更多：近义词、搭配与词形</summary>
+            {entry.synonyms.length > 0 && <section className="dict-section">
+              <h4>近义词辨析</h4>
+              {entry.synonyms.map(group => <div className="dict-synonym-group" key={group.id}>
+                <div className="dict-synonym-head">{group.pos && <span className="dict-pos">{group.pos}</span>}{showChinese && group.coreDiffZh && <span className="dict-synonym-diff">{group.coreDiffZh}</span>}</div>
+                {group.items.slice(0, 12).map((item, index) => <div className="dict-synonym-item" key={`${item.word}-${index}`}>
+                  <button type="button" className="dict-chip" onClick={() => lookup(item.word)}>{item.word}</button>
+                  {item.register && <span className="dict-register">{item.register}</span>}
+                  {showChinese && item.nuanceZh && <p>{item.nuanceZh}</p>}
+                  {item.exampleEn && <p className="dict-example-en"><ClickableEnglish text={item.exampleEn} onWord={lookup} /></p>}
+                  {showChinese && item.exampleZh && <p className="dict-example-zh">{item.exampleZh}</p>}
+                </div>)}
+              </div>)}
+            </section>}
+
+            {collocations.length > 0 && <section className="dict-section">
+              <h4>常用搭配</h4>
+              <div className="dict-chips">
+                {collocations.map(item => <span className="dict-collocation" key={item.id}>
+                  <button type="button" className="dict-chip" onClick={() => lookup(item.text)}>{item.text}</button>
+                  {showChinese && (item.zh || item.zhHant) && <span className="dict-collocation-zh">{item.zh || item.zhHant}</span>}
+                </span>)}
+              </div>
+            </section>}
+
+            {relatedCollocations.length > 0 && <section className="dict-section">
+              <h4>相关短语与搭配</h4>
+              <div className="dict-chips">
+                {relatedCollocations.map(item => <span className="dict-collocation" key={item.id}>
+                  <button type="button" className="dict-chip" onClick={() => lookup(item.text)}>{item.text}</button>
+                  {showChinese && (item.zh || item.zhHant) && <span className="dict-collocation-zh">{item.zh || item.zhHant}</span>}
+                </span>)}
+              </div>
+            </section>}
+
+            {showChinese && entry.usageNotes.length > 0 && <section className="dict-section">
+              <h4>用法提示</h4>
+              {entry.usageNotes.map((note, index) => <p className="dict-usage-note" key={index}>{note.zh || note.zhHant}</p>)}
+            </section>}
+
+            {(wordFamily.length > 0 || Object.keys(entry.inflections).length > 0 || entry.spellingVariants.length > 0) && <section className="dict-section">
+              <h4>词族与词形</h4>
+              <div className="dict-chips">
+                {wordFamily.map(word => <button type="button" className="dict-chip" key={word} onClick={() => lookup(word)}>{word}</button>)}
+                {Object.values(entry.inflections).slice(0, 12).map((word, index) => <button type="button" className="dict-chip" key={`${word}-${index}`} onClick={() => lookup(word)}>{word}</button>)}
+                {entry.spellingVariants.slice(0, 6).map(word => <button type="button" className="dict-chip" key={word} onClick={() => lookup(word)}>{word}</button>)}
+              </div>
+            </section>}
+          </details>}
         </div>
       </>}
     </div>

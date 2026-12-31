@@ -31,6 +31,7 @@ import { BookConversationBinding } from './book-conversation'
 import { clearConnectionCaches, chromeCompatibleUserAgent, connectionDiagnosticOrigin, connectionLoginCookieUrl, isAllowedConnectionUrl, isCurrentConnectionPage, loadConnectionUrl, reloadConnectionPage, shouldReportConnectionLoadFailure } from './connection-navigation'
 import { LearningService } from './learning-service'
 import { DictionaryManager } from './dictionary-manager'
+import { DICTIONARY_RELEASES_URL } from '../shared/dictionary'
 import { sourceSentence, wordCardPatch } from './word-card-content'
 import { InterruptibleTaskHandoff } from './interruptible-task-handoff'
 import { SessionCheckpoint } from './session-checkpoint'
@@ -977,6 +978,10 @@ function installIpc(): void {
     const error = await shell.openPath(dir)
     if (error) throw new Error(`无法打开词库目录：${error}`)
   }))
+  handle('dictionary:open-download-page', event => {
+    if (!dictionaryWindow(event)) throw new Error('该接口只允许应用窗口使用。')
+    return shell.openExternal(DICTIONARY_RELEASES_URL)
+  })
   handle('annotation:save', (event, input) => {
     if ((event.sender !== mainWindow?.webContents && event.sender !== overlayWindow?.webContents) || event.senderFrame !== event.sender.mainFrame) throw new Error('请在应用正文中添加批注。')
     const card = saveTextAnnotation(input, store, trainerStore, activeSession?.id)

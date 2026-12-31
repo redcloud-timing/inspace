@@ -15,8 +15,22 @@ import type {
 const MAX_RESULTS = 4
 const MAX_SUGGESTIONS = 8
 const ENTRY_LAYER_ORDER: Record<string, number> = { core: 0, phrase: 1, collocation: 2, gloss: 3, proper: 4, inflection: 5 }
+const MIN_SUPPORTED_VERSION = { major: 1, minor: 1 }
+/** Tables used by every lookup path. Synonym tables were added in 1.2.0 and stay optional. */
+const REQUIRED_TABLES = [
+  'meta', 'lookup', 'entries', 'senses', 'examples', 'sense_patterns', 'sense_relations',
+  'inflections', 'collocations', 'collocation_headwords', 'usage_notes', 'phrases', 'phrase_senses',
+  'proper', 'proper_names'
+] as const
+const SYNONYM_TABLES = ['synonym_groups', 'synonym_items'] as const
 
 type Row = Record<string, unknown>
+
+export interface OpenLearnerDictionarySchema {
+  version: string
+  /** False for 1.1.x dictionaries, which have no synonym tables. */
+  synonymSupport: boolean
+}
 
 export function normalizeDictionaryQuery(raw: string): string {
   return raw
@@ -100,6 +114,8 @@ export class OpenLearnerDictionary {
   private db?: DatabaseSync
   private statements = new Map<string, StatementSync>()
   private metaCache?: Record<string, string>
+  private tableCache?: Set<string>
+  private schemaValidated = false
 
   constructor(readonly databasePath: string) {}
 
@@ -127,14 +143,65 @@ export class OpenLearnerDictionary {
     return this.metaCache
   }
 
+  private tables(): Set<string> {
+    if (!this.tableCache) {
+      this.tableCache = new Set(
+        this.all("SELECT name FROM sqlite_master WHERE type = 'table'").map(row => requiredText(row.name)).filter(Boolean)
+      )
+    }
+    return this.tableCache
+  }
+
+  private hasSynonymTables(): boolean {
+    const tables = this.tables()
+    return SYNONYM_TABLES.every(table => tables.has(table))
+  }
+
+  /**
+   * Validate the metadata contract and the tables this reader queries. 1.1.x files are
+   * supported (without synonyms); files that are older or structurally incomplete are
+   * rejected with a concrete reason instead of failing later inside a synonym query.
+   */
+  validateSchema(): OpenLearnerDictionarySchema {
+    try {
+      const meta = this.meta()
+      const version = (meta.version ?? '').trim()
+      const match = /^(\d+)\.(\d+)(?:\.\d+)?(?:[-+].*)?$/.exec(version)
+      if (!match) throw new Error('meta 表缺少可识别的 version 版本号。')
+      const major = Number(match[1])
+      const minor = Number(match[2])
+      if (major < MIN_SUPPORTED_VERSION.major || (major === MIN_SUPPORTED_VERSION.major && minor < MIN_SUPPORTED_VERSION.minor)) {
+        throw new Error(`词库版本 ${version} 过旧，需要 Open Learner Dict 1.1.0 或更高版本。`)
+      }
+      if (!meta.core || !meta.license) throw new Error('meta 表缺少 core/license 信息。')
+      const tables = this.tables()
+      const missing = REQUIRED_TABLES.filter(table => !tables.has(table))
+      if (missing.length) throw new Error(`数据库缺少必要的数据表：${missing.join('、')}。`)
+      return { version, synonymSupport: this.hasSynonymTables() }
+    } catch (error) {
+      // Release the read-only handle immediately when a file fails validation (Windows locks otherwise).
+      this.close()
+      throw error
+    }
+  }
+
+  private ensureSchema(): void {
+    if (this.schemaValidated) return
+    this.validateSchema()
+    this.schemaValidated = true
+  }
+
   close(): void {
     this.statements.clear()
     this.db?.close()
     this.db = undefined
     this.metaCache = undefined
+    this.tableCache = undefined
+    this.schemaValidated = false
   }
 
   lookup(raw: string): DictionaryLookupResponse {
+    this.ensureSchema()
     const query = raw.trim()
     const normalized = normalizeDictionaryQuery(raw)
     const base = { query, normalizedQuery: normalized, version: this.meta().version, license: this.meta().license }
@@ -256,7 +323,27 @@ export class OpenLearnerDictionary {
     const id = requiredText(row.id)
     const word = requiredText(row.word)
     const senses = this.sensesForEntry(id)
-    const synonymRows = this.all('SELECT group_id FROM synonym_items WHERE entry_id = ? ORDER BY group_id', id)
+    const synonyms = this.synonymsForEntry(id)
+    const collocations = this.collocationsForHeadword(word)
+    const usageNotes: DictionaryUsageNote[] = this.all('SELECT kind, zh, zh_hant FROM usage_notes WHERE entry_id = ? ORDER BY kind', id).map(note => ({
+      kind: requiredText(note.kind), zh: requiredText(note.zh), zhHant: text(note.zh_hant)
+    }))
+    return {
+      id, word, layer: layer === 'gloss' ? 'gloss' : 'core',
+      matchType: 'exact', inflectionTypes: [],
+      ipaUs: text(row.ipa_us), ipaUk: text(row.ipa_uk), syllables: text(row.syllables),
+      level: text(row.level), rank: typeof row.rank === 'number' ? row.rank : undefined, zipf: typeof row.zipf === 'number' ? row.zipf : undefined,
+      examTags: stringArray(row.exam_tags), listTags: stringArray(row.list_tags),
+      wordFamily: stringArray(row.word_family), spellingVariants: stringArray(row.spelling_variants),
+      affixes: stringArray(row.affixes), inflections: parseJson<Record<string, string>>(row.inflections, {}),
+      confidence: text(row.confidence), senses, properNames: [], synonyms, collocations, usageNotes,
+      relatedCollocations: [], audio: wordAudioKeys(word, layer, id)
+    }
+  }
+
+  private synonymsForEntry(entryId: string): DictionarySynonymGroup[] {
+    if (!this.hasSynonymTables()) return []
+    const synonymRows = this.all('SELECT group_id FROM synonym_items WHERE entry_id = ? ORDER BY group_id', entryId)
     const synonyms: DictionarySynonymGroup[] = []
     for (const groupRow of synonymRows) {
       const groupId = requiredText(groupRow.group_id)
@@ -273,21 +360,7 @@ export class OpenLearnerDictionary {
       }))
       synonyms.push({ id: groupId, pos: requiredText(group.pos), coreDiffZh: requiredText(group.core_diff_zh), items })
     }
-    const collocations = this.collocationsForHeadword(word)
-    const usageNotes: DictionaryUsageNote[] = this.all('SELECT kind, zh, zh_hant FROM usage_notes WHERE entry_id = ? ORDER BY kind', id).map(note => ({
-      kind: requiredText(note.kind), zh: requiredText(note.zh), zhHant: text(note.zh_hant)
-    }))
-    return {
-      id, word, layer: layer === 'gloss' ? 'gloss' : 'core',
-      matchType: 'exact', inflectionTypes: [],
-      ipaUs: text(row.ipa_us), ipaUk: text(row.ipa_uk), syllables: text(row.syllables),
-      level: text(row.level), rank: typeof row.rank === 'number' ? row.rank : undefined, zipf: typeof row.zipf === 'number' ? row.zipf : undefined,
-      examTags: stringArray(row.exam_tags), listTags: stringArray(row.list_tags),
-      wordFamily: stringArray(row.word_family), spellingVariants: stringArray(row.spelling_variants),
-      affixes: stringArray(row.affixes), inflections: parseJson<Record<string, string>>(row.inflections, {}),
-      confidence: text(row.confidence), senses, properNames: [], synonyms, collocations, usageNotes,
-      relatedCollocations: [], audio: wordAudioKeys(word, layer, id)
-    }
+    return synonyms
   }
 
   private sensesForEntry(entryId: string): DictionarySense[] {
