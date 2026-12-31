@@ -4,7 +4,7 @@
 
 inspace brings ChatGPT web conversations, speaking practice, floating subtitles, dictionary lookup and learning records into one desktop app. It uses the ChatGPT website you are signed in to — no model API key is required. This project is not an official OpenAI product.
 
-[Download Windows x64 · v0.3.1](https://github.com/redcloud-timing/inspace/releases/download/v0.3.1/inspace-0.3.1-Setup.exe) · [中文](./README.md)
+[Download Windows x64 · v0.3.2](https://github.com/redcloud-timing/inspace/releases/download/v0.3.2/inspace-0.3.2-Setup.exe) · [中文](./README.md)
 
 ## Download and install
 

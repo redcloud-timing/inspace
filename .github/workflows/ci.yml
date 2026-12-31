@@ -50,7 +50,9 @@ jobs:
         run: pnpm test --maxWorkers=2
 
       - name: Python trainer tests
-        run: python -m unittest discover -s resources/trainer -p "test_*.py" -v
+        env:
+          SPEAKHUB_TEST_PYTHON: python
+        run: pnpm test:trainer
 
       - name: Build app
         run: pnpm build

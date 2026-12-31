@@ -4,7 +4,7 @@
 
 inspace 把 ChatGPT 网页对话、英语口语练习、悬浮字幕、查词和学习记录放进一个桌面应用。它使用你自己的 ChatGPT 网页账号，不需要配置模型 API Key。本项目不是 OpenAI 官方产品。
 
-[直接下载 Windows x64 安装包 · v0.3.1](https://github.com/redcloud-timing/inspace/releases/download/v0.3.1/inspace-0.3.1-Setup.exe) · [English](./README.en.md)
+[直接下载 Windows x64 安装包 · v0.3.2](https://github.com/redcloud-timing/inspace/releases/download/v0.3.2/inspace-0.3.2-Setup.exe) · [English](./README.en.md)
 
 ## 下载安装
 

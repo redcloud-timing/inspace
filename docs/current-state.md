@@ -2,13 +2,13 @@
 
 > 给接手的智能体／人：这里只保留仍有效的当前事实，保持一页；过程记录追加到 `docs/agent-sessions.md`，更早历史查 Git。
 
-最后核对：2026-12-31 16:10 +08:00
+最后核对：2026-12-31 16:40 +08:00
 
 ## 现在
 
-- 产品：inspace（原 SpeakHub），Windows x64 Electron 应用，版本 **0.3.1**；分支 `main`，远端 `redcloud-timing/inspace`。最新发布基线 `1a39ffc`，HEAD 以 `git log -1` 为准。
-- 发布：`v0.3.1` 已存在；本机 `release/inspace-0.3.1-Setup.exe` 是 2026-12-29 的旧图标产物，`release/` 被忽略。未升版、未 push、未创建 Release。
-- 验证入口：`pnpm lint`、`pnpm test --maxWorkers=2`（73 文件／508 项通过、4 项 gated 跳过）、`pnpm test:trainer`、`pnpm build`、`pnpm test:qa`（6 个 Electron 场景 + 4 个 ChatGPT DOM 快照）。CI 在 `.github/workflows/ci.yml`，Windows 上跑同一组检查。
+- 产品：inspace（原 SpeakHub），Windows x64 Electron 应用，版本 **0.3.2**；分支 `main`，远端 `redcloud-timing/inspace`。最新已发布基线 `v0.3.1`，HEAD 以 `git log -1` 为准。
+- 发布：`v0.3.2` 正在准备，源码提交推送后由 `v0.3.2` 标签触发 `windows-release.yml` 构建并创建正式 Release。本机 `release/inspace-0.3.2-Setup.exe` 为 2026-12-31 16:29 的本地验证包（372,779,843 字节，SHA-256 `99AB5076E6E7DAEE1541971E7F959A3AEFE04C1B59C9F0990D484D8815533B77`，NotSigned）；最终 GitHub 资产与校验值以 Release 页为准。
+- 验证入口：`pnpm lint`、`pnpm test --maxWorkers=2`（73 文件／508 项通过、4 项 gated 跳过）、`pnpm test:trainer`、`pnpm build`、`pnpm test:qa`（6 个 Electron 场景 + 4 个 ChatGPT DOM 快照）、`pnpm package:win`。CI 在 `.github/workflows/ci.yml`，Windows 上跑同一组检查；Python 测试通过 `requirements-test.txt` 安装轻量依赖（含 multipart、Whisper 边界与分词）并统一调用 `pnpm test:trainer`。
 - 配置校验：`pnpm diagnose:chatgpt` 离线回放 `tests/chatgpt-diagnostics/`，不操作真实账号；真实 ChatGPT 登录、语音与 DOM 变更仍需人工验收。
 - 主进程：`src/main/index.ts` 负责生命周期/IPC；字幕浮窗由 `src/main/subtitle-overlay.ts` 的 `SubtitleOverlay` 独占，QA 主进程钩子用 `subtitleOverlay.rootWindow`。
 - 视频口语：自然句与播放分块两层模型（`segmentationVersion: 2`）；真实误切/误并样本仍待人工验收。
