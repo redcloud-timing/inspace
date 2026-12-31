@@ -14,7 +14,7 @@
 - 视频口语：自然句与播放分块两层模型（`segmentationVersion: 2`）；真实误切/误并样本仍待人工验收。
 - 书籍精读：连续滚动阅读器、外观与播放方式、自动预取三句；语音陪读点句只讨论、手动播放；AI 语音与麦克风独立开关；提示词可配置。
 - 本地词典：Open Learner Dict 兼容 1.1/1.2，默认英英、中文按需展开；未安装文字词库时引导到上游 releases，不做应用内自动下载。
-- 打包：`pnpm package:win` 先准备 `tmp/win-trainer` 运行时，再构建并生成 NSIS 安装包；配置保留 `en-US`/`zh-CN` locale，排除 torch headers/tests 与 Python 缓存，使用 maximum 压缩。产物含时间戳，不保证字节级可复现；更新安装包后需检查体积与全新安装。
+- 打包：`pnpm package:win` 先准备 `tmp/win-trainer` 运行时，再构建并生成 NSIS 安装包；配置保留 `en-US`/`zh-CN` locale，排除 torch headers/tests 与 Python 缓存，使用 maximum 压缩。实测连续两次打包的 `app.asar`、`inspace.exe` 与打包源码哈希一致，但安装器哈希和字节数不同（NSIS 时间戳/元数据），因此不可字节级复现；更新安装包后需检查体积与全新安装。
 
 ## 关键路径
 
